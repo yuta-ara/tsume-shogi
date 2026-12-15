@@ -2,7 +2,7 @@ name: Static game smoke
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tests/engine.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
