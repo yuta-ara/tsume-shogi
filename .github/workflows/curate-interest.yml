@@ -61,9 +61,14 @@ jobs:
           if [ ! -f parallel-work/checkpoint.json ]; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Stage only the verified data; do not carry workflow files into new refs.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/interest-stage-$PLY.index"
+          git read-tree --empty
           git add -f parallel-work
-          git commit -m "Stage verified ply $PLY for run $GITHUB_RUN_ID"
-          git push origin "HEAD:refs/heads/interest-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+          TREE_SHA=$(git write-tree)
+          STAGE_SHA=$(git commit-tree "$TREE_SHA" -m "Stage verified ply $PLY for run $GITHUB_RUN_ID")
+          unset GIT_INDEX_FILE
+          git push origin "$STAGE_SHA:refs/heads/interest-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
   merge:
     needs: curate
     if: always() && !cancelled()
