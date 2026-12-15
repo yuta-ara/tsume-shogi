@@ -52,10 +52,10 @@ def position(cells, hand):
             return None
     try:
         b = cshogi.Board(sfen(cells, hand))
-        if not b.is_ok() or b.is_check():
+        if b.is_check():
             return None
         # Do not construct an invalid side-to-move position for the search.
-        if cshogi.Board(sfen(cells, hand, "w")).is_check():
+        if cshogi.Board(sfen(cells, hand, "w")).is_check() or not b.is_ok():
             return None
         return b
     except (ValueError, RuntimeError):
