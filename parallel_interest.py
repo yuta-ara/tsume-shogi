@@ -1,11 +1,11 @@
 """Transfer matrix job results using temporary Git branches, not Actions artifacts."""
-import argparse,json
+import argparse,json,os
 from collections import Counter
 from pathlib import Path
 from split_puzzles import split
 from curate_interest import select, emit, PLIES, VERSION
 
-ROOT=Path("data/interest-v4")
+ROOT=Path(os.environ.get("TSUME_CATALOG_ROOT","data/interest-v4"))
 def read(folder):
     mf=folder/"manifest.json"
     if not mf.exists(): return []
