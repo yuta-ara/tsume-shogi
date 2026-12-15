@@ -6,7 +6,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
-import json, os, subprocess, time, math
+import json, os, subprocess, time, math, hashlib, re
 from pathlib import Path
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi
@@ -125,14 +125,17 @@ def select(rows,goal):
 def main():
     global PLIES
     p=argparse.ArgumentParser()
-    p.add_argument("--plies",type=int,nargs="+",choices=(5,7,9,11,13),default=list(PLIES))
+    p.add_argument("--plies",type=int,nargs="+",default=None)
+    p.add_argument("--partition",type=int,default=0)
+    p.add_argument("--partitions",type=int,default=1)
+    p.add_argument("--total-goal",type=int,default=0)
     p.add_argument("--goal",type=int,default=1000)
     p.add_argument("--light-shards",type=int,default=4)
     p.add_argument("--tree-shards",type=int,default=3)
     p.add_argument("--seconds",type=int,default=420)
     p.add_argument("--workers",type=int,default=2)
     p.add_argument("--output",type=Path,default=Path("data/interest-v2"))
-    a=p.parse_args();PLIES=tuple(sorted(set(a.plies)));src.PLIES=PLIES
+    a=p.parse_args()
     start=time.monotonic();deadline=start+a.seconds
     cp=a.output/"checkpoint.json"
     progress=json.loads(cp.read_text()) if cp.exists() else {"version":VERSION,"done":[],"metadata":{},"quality_rejected":{},"graph_candidates":0,"seconds":0}
@@ -146,6 +149,8 @@ def main():
                 for b in g["batches"]:
                     for r in json.loads((folder/b["file"]).read_text()):existing[r["id"]]=r
     files=HfApi().list_repo_files(src.REPO,repo_type="dataset",revision=src.REV)
+    PLIES=tuple(sorted(set(a.plies or [int(m.group(1)) for f in files if (m:=re.match(r"solution_tree/default/ply(\d+)/train-part-",f)) and int(m.group(1))>=3 and int(m.group(1))%2])))
+    src.PLIES=PLIES
     card=Path(src.download("README.md")).read_text()
     cfg=next(c for c in yaml.safe_load(card.split("---",2)[1])["configs"] if c["config_name"]=="default")
     patterns=[]
@@ -169,16 +174,19 @@ def main():
                     if reason: stats["source_quality_excluded"]+=1;stats["reject:"+reason]+=1;continue
                     if not simple(r): stats["initial_exchange"]+=1;continue
                 except (ValueError,IndexError,KeyError):stats["invalid_line"]+=1;continue
-                stats["eligible"]+=1;selected[r["mate_ply"]][r["id"]]=(r,f)
+                stats["eligible"]+=1
+                if int.from_bytes(hashlib.sha256(str(r["id"]).encode()).digest()[:8],"big")%a.partitions!=a.partition: continue
+                selected[r["mate_ply"]][r["id"]]=(r,f)
         progress["metadata"][f]=dict(stats)
         print("METADATA",f,dict(stats),flush=True)
     available={n:sorted(f for f in files if f.startswith(f"solution_tree/default/ply{n:02d}/train-part-") and f.endswith(".parquet")) for n in PLIES}
     def checkpoint():
         nonlocal existing
         progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
-        groups={n:select([r for r in existing.values() if r["plies"]==n],a.goal) for n in PLIES}
+        limited=select(list(existing.values()),a.total_goal) if a.total_goal else list(existing.values())
+        groups={n:select([r for r in limited if r["plies"]==n],a.goal) for n in PLIES}
         final=[r for n in PLIES for r in groups[n]]
-        experts={n:select([r for r in existing.values() if r["plies"]==n and r["expert"]],a.goal) for n in PLIES}
+        experts={n:select([r for r in limited if r["plies"]==n and r["expert"]],a.goal) for n in PLIES}
         expert_rows=[r for n in PLIES for r in experts[n]]
         if final:split(final,a.output,True)
         if expert_rows:split(expert_rows,a.output/"expert",True)
@@ -215,10 +223,12 @@ def main():
                         rejects.update(rej)
                         for r in rows:existing[r["id"]]=r
                     progress["graph_candidates"]+=len(items)
+                    if a.total_goal and len(existing)>=a.total_goal and len(select(list(existing.values()),a.total_goal))>=a.total_goal:
+                        completed=False;break
             if completed:done.update(pairs)
             progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
             checkpoint()
-            if not completed:return
+            if not completed or (a.total_goal and len(existing)>=a.total_goal):return
     checkpoint()
 
 if __name__=="__main__":main()
