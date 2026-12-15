@@ -29,7 +29,7 @@ def emit(path,value):
 def simple(row):
     pv=row["main_line"].split()
     if len(pv)!=row["mate_ply"]: return False
-    if pv[1][1]!="*" and pv[1][2:4]==pv[0][2:4] and pv[2][1]!="*" and pv[2][2:4]==pv[1][2:4]: return False
+    if len(pv)>=3 and pv[1][1]!="*" and pv[1][2:4]==pv[0][2:4] and pv[2][1]!="*" and pv[2][2:4]==pv[1][2:4]: return False
     return True
 
 def quality_reason(r):
