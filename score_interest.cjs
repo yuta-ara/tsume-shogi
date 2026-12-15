@@ -103,7 +103,7 @@ const scoreFns={
  first_choices:f=>clamp((f.att[0].choices-4)/8),
  middle_choices:f=>f.att.slice(1,-1).reduce((v,a)=>Math.max(v,clamp((a.choices-2)/5)),0),
  tempting_errors:f=>clamp(f.tempt.score/3),
- defense_choices:f=>clamp((Math.max(...f.def)-2)/5),
+ defense_choices:f=>clamp((Math.max(0,...f.def)-2)/5),
  nonpromotion:f=>Number(f.att.some(a=>!a.u.endsWith('+')&&a.u[1]!=='*'&&a.wrong.some(m=>m.usi===a.u+'+'))),
  discovered_check:f=>Number(f.att.some(a=>a.checking.some(i=>i!==idx(a.u))&&a.from>=0)),
  double_check:f=>Number(f.att.some(a=>a.checking.length>=2)),
@@ -133,8 +133,8 @@ function evaluate(row,raw){
  const items={};for(const k of Object.keys(W))items[k]=Math.round(W[k]*clamp(scoreFns[k](f))*100/ DEN*100)/100;
  const forced=f.att.filter(a=>a.choices===1).length/f.att.length,captures=f.att.filter(a=>a.capture).length/f.att.length;
  const repetition=f.att.length>=3&&new Set(f.att.map(a=>a.u.slice(0,2))).size===1;
- const kingOnly=f.att.slice(0,-1).every(a=>a.kingMoved&&!a.sacrifice);
- const penalties={forced_checks:Math.round(15*forced),king_chase:kingOnly?10:0,capture_only:Math.round(10*captures),repeated_checks:repetition?7:0,unused_pieces:0,empty_variation:Math.max(...f.def)>5&&!f.sacs.length&&!f.tempt.score?5:0};
+ const kingOnly=f.att.length>1&&f.att.slice(0,-1).every(a=>a.kingMoved&&!a.sacrifice);
+ const penalties={forced_checks:Math.round(15*forced),king_chase:kingOnly?10:0,capture_only:Math.round(10*captures),repeated_checks:repetition?7:0,unused_pieces:0,empty_variation:Math.max(0,...f.def)>5&&!f.sacs.length&&!f.tempt.score?5:0};
  // Only penalize a piece if it never moves, checks, or controls a king-adjacent square along the line.
  const init=f.states[0];let unused=0;for(let i=0;i<81;i++){if(!own(init.b[i])||init.b[i]==='K')continue;if(f.states.every(s=>s.b[i]===init.b[i])&&f.states.every(s=>!ring(s).some(j=>reach(s,i).has(j))&&!reach(s,i).has(s.b.indexOf('k'))))unused++}
  penalties.unused_pieces=Math.min(10,unused*2);
