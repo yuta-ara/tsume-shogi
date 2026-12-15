@@ -195,7 +195,8 @@ def main():
             # Keep up to 1000 ordinary puzzles per bucket, plus every distinct expert.
             ordinary=select([r for r in all_rows if not r["expert"]],a.normal_cap)
             expert_rows=select([r for r in all_rows if r["expert"]],len(all_rows)+1)
-            limited=ordinary+expert_rows
+            expert_sigs={sig(r) for r in expert_rows}
+            limited=[r for r in ordinary if sig(r) not in expert_sigs]+expert_rows
         else:
             limited=select(all_rows,a.total_goal) if a.total_goal else all_rows
             expert_rows=select([r for r in limited if r["expert"]],len(limited)+1)
