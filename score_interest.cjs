@@ -120,7 +120,9 @@ const scoreFns={
 const JA={first_sacrifice:'初手の捨て駒',multiple_sacrifices:'複数の捨て駒',major_sacrifice:'大駒の捨て駒',meaningful_sacrifice:'効果のある捨て駒',first_choices:'初手の選択肢',middle_choices:'中盤の選択肢',tempting_errors:'魅力的な誤答',defense_choices:'玉方の応手',nonpromotion:'不成',discovered_check:'開き王手',double_check:'両王手',obstacle_removal:'邪魔駒消去（推定）',defender_lure:'守備駒の誘導',king_lure:'玉の誘導',limited_move:'限定打・限定移動',cooperation:'駒の連携',attack_change:'利きの変化',foreshadowing:'伏線回収（推定含む）',economy:'配置効率',mate_beauty:'詰み上がり'};
 function evaluate(row,raw){
  const proof=graphVerify(row,raw),f=lineFeatures(row,proof),a=f.att[0],last=f.states.at(-1);
- if(a.capture||a.choices<5||a.defenses<3||a.recaptured)throw Error('mandatory first-move conditions');
+ if(a.recaptured)throw Error('initial simple exchange');
+ const expertConditions={first_no_capture:!a.capture,first_checks_at_least_5:a.choices>=5,first_defenses_at_least_3:a.defenses>=3,first_sacrifice:f.sacs.some(s=>s.ply===1),two_sacrifices:f.sacs.length>=2,no_initial_exchange:!a.recaptured};
+ const expert=Object.values(expertConditions).every(Boolean);
  f.tempt=tempting(a,4000);
  f.finalContributors=new Set();for(const j of [last.b.indexOf('k'),...ring(last)])for(const i of attackers(last,j))f.finalContributors.add(i);
  // A local counterfactual at the final position, not a proof that an alternative
@@ -142,7 +144,7 @@ function evaluate(row,raw){
  const difficulty=Math.round(Math.min(100,20*Math.log10(1+(row.solver_nodes_proof??row.solver_nodes??0))+2*Math.log2(1+a.choices)+1.5*row.plies+3*f.tempt.score)*10)/10;
  const techniques=Object.keys(items).filter(k=>items[k]>0&&['first_sacrifice','multiple_sacrifices','major_sacrifice','meaningful_sacrifice','nonpromotion','discovered_check','double_check','obstacle_removal','defender_lure','king_lure','limited_move','foreshadowing'].includes(k));
  const reasons=Object.keys(items).filter(k=>items[k]>0).sort((a,b)=>items[b]-items[a]).slice(0,5).map(k=>JA[k]);
- return {...row,interest_score:total,interest_items:items,interest_penalties:penalties,difficulty_score:difficulty,sacrifice_count:f.sacs.length,sacrifices:f.sacs,check_counts:f.att.map(a=>a.choices),defense_counts:f.def,techniques,interest_reasons:reasons,explanation:'初手には'+a.choices+'通りの王手、玉方には'+a.defenses+'通りの応手があります。'+(f.sacs.length?'本手順には単純交換を除いた捨て駒が'+f.sacs.length+'回あります。':'')+'着目点：'+reasons.join('、')+'。',foreshadowing:f.foreshadow,artistic_search:f.tempt,license:'CC BY 4.0',verification:{source:'KomoringHeights v6, strict source flags',independent:'full legal move coverage and proof graph replay',nodes:proof.checkedNodes,defenses:proof.checkedDefenses,status:'verified'},score_version:'1.0'};
+ return {...row,expert,expert_conditions:expertConditions,interest_score:total,interest_items:items,interest_penalties:penalties,difficulty_score:difficulty,sacrifice_count:f.sacs.length,sacrifices:f.sacs,check_counts:f.att.map(a=>a.choices),defense_counts:f.def,techniques,interest_reasons:reasons,explanation:'初手には'+a.choices+'通りの王手、玉方には'+a.defenses+'通りの応手があります。'+(f.sacs.length?'本手順には単純交換を除いた捨て駒が'+f.sacs.length+'回あります。':'')+'着目点：'+reasons.join('、')+'。',foreshadowing:f.foreshadow,artistic_search:f.tempt,license:'CC BY 4.0',verification:{source:'KomoringHeights v6, strict source flags',independent:'full legal move coverage and proof graph replay',nodes:proof.checkedNodes,defenses:proof.checkedDefenses,status:'verified'},score_version:'2.0-quality-only'};
 }
 if(require.main===module){const readline=require('node:readline');const rl=readline.createInterface({input:process.stdin,crlfDelay:Infinity});rl.on('line',line=>{try{const {row,raw}=JSON.parse(line);console.log(JSON.stringify({ok:true,row:evaluate(row,JSON.parse(raw))}))}catch(e){console.log(JSON.stringify({ok:false,reason:String(e.message)}))}})}
 module.exports={evaluate,W,DEN,graphVerify};
