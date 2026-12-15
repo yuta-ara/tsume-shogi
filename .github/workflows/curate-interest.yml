@@ -1,20 +1,17 @@
-name: Curate artistic tsume
+name: Curate artistic tsume (parallel)
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/curate-interest.yml']
   workflow_dispatch:
     inputs:
       light_shards:
-        description: Number of source metadata shards to scan
-        default: '8'
+        description: Metadata shards (up to 27)
+        default: '27'
         type: string
       tree_shards:
-        description: Maximum graph shards per length
-        default: '4'
+        description: Graph shards per length
+        default: '6'
         type: string
       seconds:
-        description: Soft execution budget in seconds
+        description: Soft execution budget per length
         default: '480'
         type: string
 permissions:
@@ -24,10 +21,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   curate:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        ply: [5, 7, 9, 11, 13]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -35,24 +39,70 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install pyarrow huggingface_hub pyyaml python-shogi==1.1.1
-      - name: Score and verify
+      - name: Score one mate length
         env:
           HF_HUB_DISABLE_XET: '1'
-          LIGHT: ${{ inputs.light_shards || '8' }}
-          TREE: ${{ inputs.tree_shards || '4' }}
-          SECONDS_LIMIT: ${{ inputs.seconds || '480' }}
+          LIGHT: ${{ inputs.light_shards }}
+          TREE: ${{ inputs.tree_shards }}
+          SECONDS_LIMIT: ${{ inputs.seconds }}
+          PLY: ${{ matrix.ply }}
         run: |
           node --check score_interest.cjs
-          python curate_interest.py --goal 1000 --light-shards "$LIGHT" --tree-shards "$TREE" --seconds "$SECONDS_LIMIT"
-      - name: Save completed checkpoints and verified problems
-        if: always()
+          python parallel_interest.py seed "$PLY" parallel-work
+          python curate_interest.py --plies "$PLY" --goal 1000 --light-shards "$LIGHT" --tree-shards "$TREE" --seconds "$SECONDS_LIMIT" --output parallel-work
+      - name: Stage verified partition in an isolated Git branch
+        if: always() && !cancelled()
+        env:
+          PLY: ${{ matrix.ply }}
         run: |
-          if [ ! -f data/interest-v2/checkpoint.json ]; then exit 0; fi
+          if [ ! -f parallel-work/checkpoint.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f parallel-work
+          git commit -m "Stage verified ply $PLY for run $GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/interest-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+  merge:
+    needs: curate
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyarrow huggingface_hub pyyaml python-shogi==1.1.1
+      - name: Collect completed length partitions
+        run: |
+          mkdir -p /tmp/interest-parts
+          for PLY in 5 7 9 11 13; do
+            REF="refs/heads/interest-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+            if git fetch --no-tags origin "$REF"; then
+              DIR="/tmp/interest-parts/ply$(printf '%02d' "$PLY")"
+              mkdir -p "$DIR"
+              git archive FETCH_HEAD parallel-work | tar -x -C "$DIR" --strip-components=1
+            else
+              echo "::warning::No stage for ply $PLY; retaining previous catalog"
+            fi
+          done
+          python parallel_interest.py merge /tmp/interest-parts
+      - name: Single writer to main
+        run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/interest-v2
           if ! git diff --cached --quiet; then
-            git commit -m 'Save quality-only rankings and strict expert subset'
+            git commit -m 'Merge parallel quality-only puzzle rankings and expert flags'
             git pull --rebase origin main
-            git push
+            git push origin HEAD:main
           fi
+      - name: Remove temporary staging branches after successful main integration
+        run: |
+          for PLY in 5 7 9 11 13; do
+            REF="refs/heads/interest-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+            if git ls-remote --exit-code --heads origin "$REF" >/dev/null 2>&1; then
+              git push origin ":$REF"
+            fi
+          done
