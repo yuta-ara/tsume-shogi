@@ -66,6 +66,8 @@ jobs:
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
             await page.goto('http://localhost:8000/');
             await page.waitForFunction(()=>document.querySelectorAll('#board button').length===81);
+            await page.locator('#start').click();
+            assert.equal(await page.locator('#lobby').isVisible(),false);
             assert.equal(await page.locator('#board button').count(),81);
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
@@ -95,7 +97,7 @@ jobs:
             // Verify geometry at narrow smartphone size.
             await page.setViewportSize({width:320,height:650});
             const geo=await page.evaluate(()=>{const b=document.querySelector('#board').getBoundingClientRect(),cells=[...document.querySelectorAll('.cell')].map(e=>e.getBoundingClientRect());return {w:b.width,h:b.height,overflow:document.documentElement.scrollWidth>innerWidth,cells:cells.length,row:cells[9].top-cells[0].top,col:cells[1].left-cells[0].left}});
-            assert.equal(geo.cells,81);assert(!geo.overflow);assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
+            assert.equal(geo.cells,81);assert(!geo.overflow);assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));assert(await page.locator('#next').isVisible());assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
             await page.setViewportSize({width:390,height:844});
             // A position with its puzzle tree deliberately removed: gameplay must still work.
             await page.evaluate(()=>{
