@@ -84,6 +84,9 @@ def score_chunk(chunk):
         for r,raw in chunk:
             try:
                 row=src.convert(r,raw)
+                nodes=row.get("solver_nodes")
+                if type(nodes) is not int or nodes<0:
+                    rejects["invalid_solver_nodes"]+=1;continue
                 library_verify(row)
                 proc.stdin.write(json.dumps({"row":row,"raw":raw},separators=(",",":"))+"\n");proc.stdin.flush()
                 line=proc.stdout.readline()
@@ -91,6 +94,8 @@ def score_chunk(chunk):
                 out=json.loads(line)
                 if not out["ok"]: rejects[out["reason"]]+=1;continue
                 row=out["row"]
+                # Preserve the original exact integer across JavaScript scoring.
+                row["solver_nodes"]=nodes
                 row["verification"]["library"]="python-shogi 1.1.1: legal main line and longest branches"
                 results.append(row)
             except (ValueError,KeyError,TypeError,StopIteration,IndexError,RecursionError) as e:
