@@ -5,7 +5,7 @@ from pathlib import Path
 from split_puzzles import split
 from curate_interest import select, emit, PLIES, VERSION
 
-ROOT=Path("data/interest-v2")
+ROOT=Path("data/interest-v4")
 def read(folder):
     mf=folder/"manifest.json"
     if not mf.exists(): return []
@@ -19,6 +19,12 @@ def seed(part,dst):
 
 def merge(src):
     rows={};reports={};completed=[]
+    # Reuse earlier completed partitions if an individual runner fails.
+    for n in range(10):
+        d=ROOT/"bucket-checkpoints"/f"part{n:02d}"
+        if (d/"checkpoint.json").exists():
+            for r in read(d): rows[r["id"]]=r
+            if (d/"report.json").exists(): reports[n]=json.loads((d/"report.json").read_text())
     for n in range(10):
         d=src/f"part{n:02d}"
         if not (d/"checkpoint.json").exists():continue
@@ -28,17 +34,24 @@ def merge(src):
             assert r["expert"]==all(r["expert_conditions"].values())
             rows[r["id"]]=r
         import shutil
-        shutil.copytree(d,ROOT/"bucket-checkpoints"/f"part{n:02d}",dirs_exist_ok=True)
+        dst=ROOT/"bucket-checkpoints"/f"part{n:02d}"
+        if dst.exists(): shutil.rmtree(dst)
+        shutil.copytree(d,dst)
         if (d/"report.json").exists():reports[n]=json.loads((d/"report.json").read_text())
         completed.append(n)
     if not completed: raise RuntimeError("No completed partitions")
     # Retain prior published puzzles in their existing catalog; new run has its own catalog.
-    final=select(list(rows.values()),5000)
-    target=Path("data/interest-v3")
-    if final:split(final,target,True)
-    experts=[r for r in final if r["expert"]]
-    if experts:split(experts,target/"expert",True)
-    emit(target/"report.json",{"completed_partitions":completed,"accepted":dict(Counter(r["plies"] for r in final)),"expert_accepted":dict(Counter(r["plies"] for r in experts)),"total":len(final),"reports":reports})
+    from curate_interest import clean_split
+    # Preserve expert representatives if a similar ordinary puzzle exists.
+    experts=select([r for r in rows.values() if r["expert"]],len(rows)+1)
+    from curate_interest import sig
+    expert_sigs={sig(r) for r in experts}
+    ordinary=select([r for r in rows.values() if not r["expert"] and sig(r) not in expert_sigs],len(rows)+1)
+    final=sorted(ordinary+experts,key=lambda r:(-r["interest_score"],r["id"]))
+    target=ROOT
+    if final:clean_split(final,target)
+    if experts:clean_split(experts,target/"expert")
+    emit(target/"report.json",{"completed_partitions":completed,"accepted":dict(Counter(r["plies"] for r in final)),"expert_accepted":dict(Counter(r["plies"] for r in experts)),"total":len(final),"scan_complete":len(reports)==10 and all(r.get("scan_complete",False) for r in reports.values()),"remaining_graph_pairs":sum(r.get("remaining_graph_pairs",0) for r in reports.values()),"reports":reports})
     print("PARALLEL RESULT",len(final),len(experts),completed)
 
 if __name__=="__main__":
