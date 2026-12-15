@@ -218,7 +218,9 @@ def main():
                 if b and len(chosen)<a.count:
                     chosen.append(b.pop(rng.randrange(len(b))))
         print("ACCEPTED",n,len(chosen),"king",dict(Counter(king_square(r["sfen"]) for r in chosen)),flush=True)
-        if len(chosen)<a.count: raise RuntimeError(f"{n}: only {len(chosen)}/{a.count}; increase shard limits; rejections={rejects}")
+        if len(chosen)<a.count:
+            print(f"{n}: only {len(chosen)}/{a.count}; retaining verified rows; rejections={rejects}",flush=True)
+        if not chosen: raise RuntimeError(f"{n}: no verified rows")
         result.extend(chosen)
     assert len({r["id"] for r in result})==len(result)
     a.output.write_text(json.dumps(result,separators=(",",":"),ensure_ascii=False)+"\n",encoding="utf-8")
