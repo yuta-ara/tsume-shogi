@@ -123,14 +123,17 @@ def select(rows,goal):
     return chosen
 
 def main():
+    global PLIES
     p=argparse.ArgumentParser()
+    p.add_argument("--plies",type=int,nargs="+",choices=(5,7,9,11,13),default=list(PLIES))
     p.add_argument("--goal",type=int,default=1000)
     p.add_argument("--light-shards",type=int,default=4)
     p.add_argument("--tree-shards",type=int,default=3)
     p.add_argument("--seconds",type=int,default=420)
     p.add_argument("--workers",type=int,default=2)
     p.add_argument("--output",type=Path,default=Path("data/interest-v2"))
-    a=p.parse_args();start=time.monotonic();deadline=start+a.seconds
+    a=p.parse_args();PLIES=tuple(sorted(set(a.plies)));src.PLIES=PLIES
+    start=time.monotonic();deadline=start+a.seconds
     cp=a.output/"checkpoint.json"
     progress=json.loads(cp.read_text()) if cp.exists() else {"version":VERSION,"done":[],"metadata":{},"quality_rejected":{},"graph_candidates":0,"seconds":0}
     if progress["version"]!=VERSION: raise RuntimeError("score version changed; use new output")
