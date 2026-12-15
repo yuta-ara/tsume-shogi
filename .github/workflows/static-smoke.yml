@@ -75,6 +75,28 @@ jobs:
             await page.click('#answer-next');
             assert.match(await page.locator('#status').textContent(),/詰み/);
             await page.click('#answer-close');
+            // Certified correct play, including cancellation during the automatic reply.
+            const saved=await page.evaluate(()=>({sfen:shown,pv:problem.pv}));
+            await page.evaluate(m=>play(m),saved.pv[0]);
+            await page.click('#retry');
+            assert.equal(await page.evaluate(()=>shown),saved.sfen);
+            await page.waitForTimeout(300);
+            assert.equal(await page.evaluate(()=>shown),saved.sfen);
+            await page.evaluate(m=>play(m),saved.pv[0]);
+            await page.waitForFunction(()=>!busy);
+            assert.equal(await page.evaluate(()=>played),2);
+            await page.click('#undo');
+            assert.equal(await page.evaluate(()=>shown),saved.sfen);
+            await page.evaluate(m=>play(m),saved.pv[0]);
+            await page.waitForFunction(()=>!busy);
+            const mate=await page.evaluate(()=>Object.entries(node.moves).find(([,m])=>m.kind==='mate')[0]);
+            await page.evaluate(m=>play(m),mate);
+            assert.match(await page.locator('#status').textContent(),/正解/);
+            // Verify geometry at narrow smartphone size.
+            await page.setViewportSize({width:320,height:650});
+            const geo=await page.evaluate(()=>{const b=document.querySelector('#board').getBoundingClientRect(),cells=[...document.querySelectorAll('.cell')].map(e=>e.getBoundingClientRect());return {w:b.width,h:b.height,overflow:document.documentElement.scrollWidth>innerWidth,cells:cells.length,row:cells[9].top-cells[0].top,col:cells[1].left-cells[0].left}});
+            assert.equal(geo.cells,81);assert(!geo.overflow);assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
+            await page.setViewportSize({width:390,height:844});
             // A position with its puzzle tree deliberately removed: gameplay must still work.
             await page.evaluate(()=>{
               problem={sfen:'3k5/9/9/3N1S3/9/9/9/9/8K b GS2r2b3g2s3n4l18p 1',plies:3,tree:{sfen:'3k5/9/9/3N1S3/9/9/9/9/8K b GS2r2b3g2s3n4l18p 1',moves:{}},pv:[]};
@@ -89,6 +111,14 @@ jobs:
             assert.equal(final.status,'proved');
             await page.evaluate(m=>play(m),final.move);
             assert.match(await page.locator('#status').textContent(),/詰み/);
+            // A timed-out search must roll back and leave the controls usable.
+            await page.evaluate(()=>{reset();think=(s,d,done)=>setTimeout(()=>done({status:'unknown',move:null}),20)});
+            const beforeTimeout=await page.evaluate(()=>shown);
+            await page.evaluate(m=>play(m),first.move);
+            await page.waitForFunction(()=>!busy);
+            assert.equal(await page.evaluate(()=>shown),beforeTimeout);
+            assert.match(await page.locator('#status').textContent(),/探索上限/);
+            assert.equal(await page.locator('#retry').isEnabled(),true);
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
