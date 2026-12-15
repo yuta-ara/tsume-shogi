@@ -9,7 +9,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,6 +82,19 @@ jobs:
             await page.selectOption('#sort-select','default');
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
+            await page.click('#answer');
+            const answerBoard=await page.locator('#board').boundingBox();
+            await page.mouse.click(answerBoard.x+answerBoard.width*.8,answerBoard.y+answerBoard.height*.5);
+            assert.equal(await page.evaluate(()=>answerIndex),1);
+            await page.mouse.click(answerBoard.x+answerBoard.width*.2,answerBoard.y+answerBoard.height*.5);
+            assert.equal(await page.evaluate(()=>answerIndex),0);
+            const answerProblem=await page.evaluate(()=>problem.id);
+            await page.mouse.move(answerBoard.x+answerBoard.width*.2,answerBoard.y+answerBoard.height*.5);
+            await page.mouse.down();
+            await page.mouse.move(answerBoard.x+answerBoard.width*.8,answerBoard.y+answerBoard.height*.5,{steps:6});
+            await page.mouse.up();
+            assert.equal(await page.evaluate(()=>answerOpen),false);
+            assert.notEqual(await page.evaluate(()=>problem.id),answerProblem);
             await page.click('#answer');
             await page.click('#answer-next');
             await page.click('#answer-next');
