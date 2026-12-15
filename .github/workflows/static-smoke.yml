@@ -1,0 +1,89 @@
+name: Static game smoke
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python split_puzzles.py puzzles.json /tmp/packed
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for root in [Path('data/prototype'),Path('data/v6'),Path('/tmp/packed')]:
+              if not root.exists(): continue
+              m=json.loads((root/'manifest.json').read_text())
+              ids=set()
+              for g in m['groups']:
+                  assert sum(b['count'] for b in g['batches'])==g['count']
+                  for b in g['batches']:
+                      rows=json.loads((root/b['file']).read_text())
+                      assert 0<len(rows)==b['count']<=100
+                      for r in rows:
+                          assert r['id'] not in ids
+                          ids.add(r['id'])
+                          assert r['plies']==g['plies'] and len(r['pv'])==r['plies']
+                          n=r['tree']
+                          for i in range(0,r['plies'],2):
+                              v=n['moves'][r['pv'][i]]
+                              if i==r['plies']-1: assert v['kind']=='mate'
+                              else: n=next(x['next'] for x in v['replies'] if x['move']==r['pv'][i+1])
+              assert len(ids)==m['total']
+          PY
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('index.html').read_text()
+          Path('/tmp/game.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])
+          PY
+          node --check /tmp/game.js
+      - name: Browser test
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+          python -m http.server 8000 >/tmp/http.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+          try {
+            const page=await browser.newPage({viewport:{width:390,height:844}});
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.goto('http://localhost:8000/');
+            await page.waitForFunction(()=>document.querySelectorAll('#board button').length===81);
+            assert.equal(await page.locator('#board button').count(),81);
+            await page.selectOption('#mate-select','3');
+            await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
+            await page.click('#answer');
+            await page.click('#answer-next');
+            await page.click('#answer-next');
+            await page.click('#answer-next');
+            assert.match(await page.locator('#status').textContent(),/詰み/);
+            await page.click('#answer-close');
+            const line=await page.evaluate(()=>problem.pv);
+            for(let i=0;i<line.length;i+=2){
+              const m=line[i];
+              await page.evaluate(m=>play(m),m);
+              if(i+1<line.length)await page.waitForFunction(()=>!busy);
+              if(i+1<line.length) {
+                const next=await page.evaluate(()=>Object.keys(node.moves).find(m=>['correct','mate'].includes(node.moves[m].kind)));
+                line[i+2]=next;
+              }
+            }
+            assert.match(await page.locator('#status').textContent(),/正解/);
+            assert.deepEqual(errors,[]);
+            console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
+          } finally {await browser.close()}
+          JS
