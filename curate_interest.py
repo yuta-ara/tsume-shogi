@@ -17,7 +17,7 @@ from split_puzzles import split
 
 PLIES=(5,7,9,11,13)
 src.PLIES=PLIES
-VERSION="1.0-normalized96"
+VERSION="1.0"
 TOTAL_SOURCE=13_751_163
 
 def emit(path,value):
@@ -114,6 +114,7 @@ def select(rows,goal):
     # Source representatives already remove near-identical diagrams. Additional
     # translated/reflected solution patterns are suppressed at selection.
     for r in sorted(rows,key=lambda r:(-r["interest_score"],r["id"])):
+        if r["interest_score"]<30: continue
         if r["id"] in seen or sig(r) in lines: continue
         seen.add(r["id"]);lines.add(sig(r));chosen.append(r)
         if len(chosen)>=goal: break
@@ -130,7 +131,9 @@ def main():
     a=p.parse_args();start=time.monotonic();deadline=start+a.seconds
     cp=a.output/"checkpoint.json"
     progress=json.loads(cp.read_text()) if cp.exists() else {"version":VERSION,"done":[],"metadata":{},"quality_rejected":{},"graph_candidates":0,"seconds":0}
+    if progress["version"]=="1.0-normalized96": progress["version"]=VERSION
     if progress["version"]!=VERSION: raise RuntimeError("score version changed; use new output")
+    prior_seconds=progress["seconds"]
     existing={}
     mf=a.output/"manifest.json"
     if mf.exists():
@@ -166,6 +169,7 @@ def main():
     available={n:sorted(f for f in files if f.startswith(f"solution_tree/default/ply{n:02d}/train-part-") and f.endswith(".parquet")) for n in PLIES}
     def checkpoint():
         nonlocal existing
+        progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
         groups={n:select([r for r in existing.values() if r["plies"]==n],a.goal) for n in PLIES}
         final=[r for n in PLIES for r in groups[n]]
         if final:split(final,a.output,True)
@@ -180,7 +184,7 @@ def main():
             "accepted":{n:len(v) for n,v in groups.items()},"score_histogram":dict(hist),"techniques":dict(tech),
             "best":{n:{"id":v[0]["id"],"score":v[0]["interest_score"],"sfen":v[0]["sfen"],"pv":v[0]["pv"]} for n,v in groups.items() if v},
             "unread_source_rows":TOTAL_SOURCE-sum(s["read"] for s in progress["metadata"].values()),"elapsed_seconds_current":round(time.monotonic()-start,2),"cumulative_completed_seconds":progress["seconds"],
-            "quality_policy":"strict source flags, all stored proof nodes and legal coverage independently checked, python-shogi replay; source KH supplies no-longer-mate verdict","artistic_policy":"initial weights 96 normalized to 100; no human calibration; local causal estimates marked","checkpoint_pairs":len(done),"target_per_length":a.goal}
+            "quality_policy":"strict source flags, all stored proof nodes and legal coverage independently checked, python-shogi replay; source KH supplies no-longer-mate verdict","artistic_policy":"original 20 weights sum to 100; no human calibration; local causal estimates marked","checkpoint_pairs":len(done),"target_per_length":a.goal,"provisional_min_interest":30,"graph_processed_count_kind":"attempts; partially completed shards can be replayed"}
         emit(a.output/"report.json",report);print("RESULT",json.dumps(report,ensure_ascii=False),flush=True)
     # Round robin by length; short time budget cannot starve 11/13-ply classes.
     for index in range(a.tree_shards):
@@ -203,9 +207,8 @@ def main():
                         for r in rows:existing[r["id"]]=r
                     progress["graph_candidates"]+=len(items)
             if completed:done.update(pairs)
-            progress["seconds"]=round(progress["seconds"]+time.monotonic()-start,2)
+            progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
             checkpoint()
-            progress["seconds"]=round(progress["seconds"]-(time.monotonic()-start),2)
             if not completed:return
     checkpoint()
 
