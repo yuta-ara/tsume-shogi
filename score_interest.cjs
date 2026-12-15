@@ -84,8 +84,8 @@ function lineFeatures(row,proof){
 // A bounded minimax of checking continuity after a refutation. Unknown is not scored.
 function tempting(a,budget){
  let nodes=0;
- const max=3;
- function survive(s,k){if(++nodes>budget)throw Error('artistic budget');if(k===0)return true;
+ const deadline=Date.now()+180;
+ function survive(s,k){if(++nodes>budget||Date.now()>deadline)throw Error('artistic budget');if(k===0)return true;
    if(s.t==='b'){for(const u of E.legal(s,true))if(survive(E.apply(s,u),k-1))return true;return false}
    const d=E.legal(s);if(!d.length)return false;for(const u of d)if(!survive(E.apply(s,u),k))return false;return true}
  let score=0,unknown=0,examples=[];
@@ -142,7 +142,7 @@ function evaluate(row,raw){
  const difficulty=Math.round(Math.min(100,20*Math.log10(1+(row.solver_nodes_proof??row.solver_nodes??0))+2*Math.log2(1+a.choices)+1.5*row.plies+3*f.tempt.score)*10)/10;
  const techniques=Object.keys(items).filter(k=>items[k]>0&&['first_sacrifice','multiple_sacrifices','major_sacrifice','meaningful_sacrifice','nonpromotion','discovered_check','double_check','obstacle_removal','defender_lure','king_lure','limited_move','foreshadowing'].includes(k));
  const reasons=Object.keys(items).filter(k=>items[k]>0).sort((a,b)=>items[b]-items[a]).slice(0,5).map(k=>JA[k]);
- return {...row,interest_score:total,interest_items:items,interest_penalties:penalties,difficulty_score:difficulty,sacrifice_count:f.sacs.length,sacrifices:f.sacs,check_counts:f.att.map(a=>a.choices),defense_counts:f.def,techniques,interest_reasons:reasons,explanation:'初手には'+a.choices+'通りの王手、玉方には'+a.defenses+'通りの応手があります。'+(f.sacs.length?'本手順には単純交換を除いた捨て駒が'+f.sacs.length+'回あります。':'')+'着目点：'+reasons.join('、')+'。',foreshadowing:f.foreshadow,artistic_search:f.tempt,license:'CC BY 4.0',verification:{source:'KomoringHeights v6, strict source flags',independent:'full legal move coverage and proof graph replay',nodes:proof.checkedNodes,defenses:proof.checkedDefenses,status:'verified'},score_version:'1.0-normalized96'};
+ return {...row,interest_score:total,interest_items:items,interest_penalties:penalties,difficulty_score:difficulty,sacrifice_count:f.sacs.length,sacrifices:f.sacs,check_counts:f.att.map(a=>a.choices),defense_counts:f.def,techniques,interest_reasons:reasons,explanation:'初手には'+a.choices+'通りの王手、玉方には'+a.defenses+'通りの応手があります。'+(f.sacs.length?'本手順には単純交換を除いた捨て駒が'+f.sacs.length+'回あります。':'')+'着目点：'+reasons.join('、')+'。',foreshadowing:f.foreshadow,artistic_search:f.tempt,license:'CC BY 4.0',verification:{source:'KomoringHeights v6, strict source flags',independent:'full legal move coverage and proof graph replay',nodes:proof.checkedNodes,defenses:proof.checkedDefenses,status:'verified'},score_version:'1.0'};
 }
 if(require.main===module){const readline=require('node:readline');const rl=readline.createInterface({input:process.stdin,crlfDelay:Infinity});rl.on('line',line=>{try{const {row,raw}=JSON.parse(line);console.log(JSON.stringify({ok:true,row:evaluate(row,JSON.parse(raw))}))}catch(e){console.log(JSON.stringify({ok:false,reason:String(e.message)}))}})}
 module.exports={evaluate,W,DEN,graphVerify};
