@@ -23,7 +23,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('/tmp/packed')]:
+          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('data/interest-v3'),Path('data/interest-v3/expert'),Path('/tmp/packed')]:
               if not root.exists(): continue
               m=json.loads((root/'manifest.json').read_text())
               ids=set()
@@ -36,7 +36,7 @@ jobs:
                           assert r['id'] not in ids
                           ids.add(r['id'])
                           assert r['plies']==g['plies'] and len(r['pv'])==r['plies']
-                          if 'interest-v2' in str(root):
+                          if 'interest-v2' in str(root) or 'interest-v3' in str(root):
                               assert isinstance(r['expert'],bool)
                               assert r['expert']==all(r['expert_conditions'].values())
                               if root.name=='expert': assert r['expert']
@@ -79,6 +79,7 @@ jobs:
               await page.locator('#class-tabs button[data-base="./data/v6"]').click();
               await page.waitForFunction(()=>!loading);
             }
+            await page.selectOption('#sort-select','default');
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
             await page.click('#answer');
@@ -107,7 +108,7 @@ jobs:
             // Verify geometry at narrow smartphone size.
             await page.setViewportSize({width:320,height:650});
             const geo=await page.evaluate(()=>{const b=document.querySelector('#board').getBoundingClientRect(),cells=[...document.querySelectorAll('.cell')].map(e=>e.getBoundingClientRect());return {w:b.width,h:b.height,overflow:document.documentElement.scrollWidth>innerWidth,cells:cells.length,row:cells[9].top-cells[0].top,col:cells[1].left-cells[0].left}});
-            assert.equal(geo.cells,81);assert(!geo.overflow);assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));assert(await page.locator('#next').isVisible());assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
+            assert.equal(geo.cells,81);assert(!geo.overflow);assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));assert(await page.locator('#swipe-guide').isVisible());assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
             await page.setViewportSize({width:390,height:844});
             // A position with its puzzle tree deliberately removed: gameplay must still work.
             await page.evaluate(()=>{
@@ -131,6 +132,7 @@ jobs:
             assert.equal(await page.evaluate(()=>shown),beforeTimeout);
             assert.match(await page.locator('#status').textContent(),/探索上限/);
             assert.equal(await page.locator('#retry').isEnabled(),true);
+            const beforeNav=await page.evaluate(()=>index);await page.evaluate(()=>navigate(1));assert.equal(await page.evaluate(()=>index),(beforeNav+1)%await page.evaluate(()=>pool.length));await page.evaluate(()=>navigate(-1));assert.equal(await page.evaluate(()=>index),beforeNav);
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
