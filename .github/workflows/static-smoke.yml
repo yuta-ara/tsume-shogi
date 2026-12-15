@@ -2,7 +2,7 @@ name: Static game smoke
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          for root in [Path('data/prototype'),Path('data/v6'),Path('/tmp/packed')]:
+          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('/tmp/packed')]:
               if not root.exists(): continue
               m=json.loads((root/'manifest.json').read_text())
               ids=set()
@@ -49,6 +49,9 @@ jobs:
           Path('/tmp/game.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])
           PY
           node --check /tmp/game.js
+          node --check tsume-engine.js
+          node --check tsume-worker.js
+          node tests/engine.cjs
       - name: Browser test
         run: |
           npm install --no-save playwright
@@ -72,17 +75,20 @@ jobs:
             await page.click('#answer-next');
             assert.match(await page.locator('#status').textContent(),/詰み/);
             await page.click('#answer-close');
-            const line=await page.evaluate(()=>problem.pv);
-            for(let i=0;i<line.length;i+=2){
-              const m=line[i];
-              await page.evaluate(m=>play(m),m);
-              if(i+1<line.length)await page.waitForFunction(()=>!busy);
-              if(i+1<line.length) {
-                const next=await page.evaluate(()=>Object.keys(node.moves).find(m=>['correct','mate'].includes(node.moves[m].kind)));
-                line[i+2]=next;
-              }
-            }
-            assert.match(await page.locator('#status').textContent(),/正解/);
+            // A position with its puzzle tree deliberately removed: gameplay must still work.
+            await page.evaluate(()=>{
+              problem={sfen:'3k5/9/9/3N1S3/9/9/9/9/8K b GS2r2b3g2s3n4l18p 1',plies:3,tree:{sfen:'3k5/9/9/3N1S3/9/9/9/9/8K b GS2r2b3g2s3n4l18p 1',moves:{}},pv:[]};
+              reset();
+            });
+            const first=await page.evaluate(()=>TsumeEngine.search(TsumeEngine.parse(shown),3,180000,4000));
+            assert.equal(first.status,'proved');
+            await page.evaluate(m=>play(m),first.move);
+            await page.waitForFunction(()=>!busy,{},{timeout:10000});
+            assert.equal(await page.evaluate(()=>played),2);
+            const final=await page.evaluate(()=>TsumeEngine.search(TsumeEngine.parse(shown),1));
+            assert.equal(final.status,'proved');
+            await page.evaluate(m=>play(m),final.move);
+            assert.match(await page.locator('#status').textContent(),/詰み/);
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
