@@ -23,7 +23,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('data/interest-v3'),Path('data/interest-v3/expert'),Path('/tmp/packed')]:
+          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('data/interest-v3'),Path('data/interest-v3/expert'),Path('data/interest-v4'),Path('data/interest-v4/expert'),Path('/tmp/packed')]:
               if not root.exists(): continue
               m=json.loads((root/'manifest.json').read_text())
               ids=set()
@@ -36,7 +36,7 @@ jobs:
                           assert r['id'] not in ids
                           ids.add(r['id'])
                           assert r['plies']==g['plies'] and len(r['pv'])==r['plies']
-                          if 'interest-v2' in str(root) or 'interest-v3' in str(root):
+                          if 'interest-v2' in str(root) or 'interest-v3' in str(root) or 'interest-v4' in str(root):
                               assert isinstance(r['expert'],bool)
                               assert r['expert']==all(r['expert_conditions'].values())
                               if root.name=='expert': assert r['expert']
@@ -132,7 +132,12 @@ jobs:
             assert.equal(await page.evaluate(()=>shown),beforeTimeout);
             assert.match(await page.locator('#status').textContent(),/探索上限/);
             assert.equal(await page.locator('#retry').isEnabled(),true);
-            const beforeNav=await page.evaluate(()=>index);await page.evaluate(()=>navigate(1));assert.equal(await page.evaluate(()=>index),(beforeNav+1)%await page.evaluate(()=>pool.length));await page.evaluate(()=>navigate(-1));assert.equal(await page.evaluate(()=>index),beforeNav);
+            const beforeNav=await page.evaluate(()=>index);const board=await page.locator('#board').boundingBox();
+            await page.mouse.move(board.x+board.width*.2,board.y+board.height*.5);await page.mouse.down();await page.mouse.move(board.x+board.width*.8,board.y+board.height*.5,{steps:6});await page.mouse.up();
+            assert.equal(await page.evaluate(()=>index),(beforeNav+1)%await page.evaluate(()=>pool.length));
+            const nextIndex=await page.evaluate(()=>index);
+            await page.mouse.move(board.x+board.width*.8,board.y+board.height*.5);await page.mouse.down();await page.mouse.move(board.x+board.width*.2,board.y+board.height*.5,{steps:6});await page.mouse.up();
+            assert.equal(await page.evaluate(()=>index),nextIndex);assert(await page.evaluate(()=>shown===problem.sfen&&played===0));
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
