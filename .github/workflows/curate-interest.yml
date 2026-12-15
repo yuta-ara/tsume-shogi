@@ -7,15 +7,15 @@ on:
     inputs:
       light_shards:
         description: Number of source metadata shards to scan
-        default: '4'
+        default: '8'
         type: string
       tree_shards:
         description: Maximum graph shards per length
-        default: '3'
+        default: '4'
         type: string
       seconds:
         description: Soft execution budget in seconds
-        default: '420'
+        default: '480'
         type: string
 permissions:
   contents: write
@@ -38,21 +38,21 @@ jobs:
       - name: Score and verify
         env:
           HF_HUB_DISABLE_XET: '1'
-          LIGHT: ${{ inputs.light_shards || '4' }}
-          TREE: ${{ inputs.tree_shards || '3' }}
-          SECONDS_LIMIT: ${{ inputs.seconds || '420' }}
+          LIGHT: ${{ inputs.light_shards || '8' }}
+          TREE: ${{ inputs.tree_shards || '4' }}
+          SECONDS_LIMIT: ${{ inputs.seconds || '480' }}
         run: |
           node --check score_interest.cjs
           python curate_interest.py --goal 1000 --light-shards "$LIGHT" --tree-shards "$TREE" --seconds "$SECONDS_LIMIT"
       - name: Save completed checkpoints and verified problems
         if: always()
         run: |
-          if [ ! -f data/interest/checkpoint.json ]; then exit 0; fi
+          if [ ! -f data/interest-v2/checkpoint.json ]; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/interest
+          git add data/interest-v2
           if ! git diff --cached --quiet; then
-            git commit -m 'Save artistic tsume rankings and completed scan checkpoints'
+            git commit -m 'Save quality-only rankings and strict expert subset'
             git pull --rebase origin main
             git push
           fi
