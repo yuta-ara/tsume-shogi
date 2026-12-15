@@ -43,7 +43,10 @@ def quality_reason(r):
     cells,turn,hands=src.parse(r["sfen"])
     if turn!="b" or cells.count("k")!=1 or "K" in cells: return "invalid_initial_kings"
     k=cells.index("k")
-    if k%9<6 or k//9>=3: return "king_outside_1a_3c"
+    region=os.environ.get("TSUME_KING_REGION","right")
+    if region not in {"right","left-center"}: raise RuntimeError("invalid TSUME_KING_REGION")
+    if k//9>=3 or (k%9<6 if region=="right" else k%9>=6):
+        return "king_outside_1a_3c" if region=="right" else "king_outside_4a_9c"
     if any(p.startswith("+") and p[-1].upper() not in "RB" for p in cells): return "initial_promoted_piece"
     return None
 
