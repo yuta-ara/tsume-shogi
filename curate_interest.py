@@ -17,7 +17,7 @@ from split_puzzles import split
 
 PLIES=(5,7,9,11,13)
 src.PLIES=PLIES
-VERSION="1.0"
+VERSION="2.0-quality-only"
 TOTAL_SOURCE=13_751_163
 
 def emit(path,value):
@@ -29,19 +29,23 @@ def emit(path,value):
 def simple(row):
     pv=row["main_line"].split()
     if len(pv)!=row["mate_ply"]: return False
-    cells,_,_=src.parse(row["sfen"])
-    dest=(ord(pv[0][3])-97)*9+9-int(pv[0][2])
-    if cells[dest]: return False
     if pv[1][1]!="*" and pv[1][2:4]==pv[0][2:4] and pv[2][1]!="*" and pv[2][2:4]==pv[1][2:4]: return False
     return True
 
-def light_graph_filter(r,raw):
-    graph=json.loads(raw)["graph"]
-    nodes=graph["nodes"];nodes={str(n["id"]):n for n in (nodes.values() if isinstance(nodes,dict) else nodes)}
-    root=nodes[str(graph["root"])]
-    if len(root["moves"])<5: return False
-    first=next(x for x in root["moves"] if x["usi"]==r["main_line"].split()[0])
-    return len(nodes[str(first["next"])]["moves"])>=3
+def quality_reason(r):
+    # Mutually exclusive first-failure counts; order is explicit.
+    if not r["is_representative"]: return "duplicate_source"
+    if not r["unique_first_move"]: return "first_move_not_unique"
+    if not r["defense_coverage_verified"]: return "defense_unverified"
+    for flag in src.FLAGS:
+        if r[flag] is not False: return flag
+    if r["pipeline_version"] not in {"0.18.0","0.19.0"} or r["judge_engine"]!="kh": return "untrusted_source_version"
+    cells,turn,hands=src.parse(r["sfen"])
+    if turn!="b" or cells.count("k")!=1 or "K" in cells: return "invalid_initial_kings"
+    k=cells.index("k")
+    if k%9<6 or k//9>=3: return "king_outside_1a_3c"
+    if any(p.startswith("+") and p[-1].upper() not in "RB" for p in cells): return "initial_promoted_piece"
+    return None
 
 def library_verify(row):
     """Independent python-shogi move legality for the main line and all exported
@@ -79,7 +83,6 @@ def score_chunk(chunk):
     try:
         for r,raw in chunk:
             try:
-                if not light_graph_filter(r,raw): rejects["branch count"]+=1;continue
                 row=src.convert(r,raw)
                 library_verify(row)
                 proc.stdin.write(json.dumps({"row":row,"raw":raw},separators=(",",":"))+"\n");proc.stdin.flush()
@@ -114,7 +117,6 @@ def select(rows,goal):
     # Source representatives already remove near-identical diagrams. Additional
     # translated/reflected solution patterns are suppressed at selection.
     for r in sorted(rows,key=lambda r:(-r["interest_score"],r["id"])):
-        if r["interest_score"]<30: continue
         if r["id"] in seen or sig(r) in lines: continue
         seen.add(r["id"]);lines.add(sig(r));chosen.append(r)
         if len(chosen)>=goal: break
@@ -127,19 +129,19 @@ def main():
     p.add_argument("--tree-shards",type=int,default=3)
     p.add_argument("--seconds",type=int,default=420)
     p.add_argument("--workers",type=int,default=2)
-    p.add_argument("--output",type=Path,default=Path("data/interest"))
+    p.add_argument("--output",type=Path,default=Path("data/interest-v2"))
     a=p.parse_args();start=time.monotonic();deadline=start+a.seconds
     cp=a.output/"checkpoint.json"
     progress=json.loads(cp.read_text()) if cp.exists() else {"version":VERSION,"done":[],"metadata":{},"quality_rejected":{},"graph_candidates":0,"seconds":0}
-    if progress["version"]=="1.0-normalized96": progress["version"]=VERSION
     if progress["version"]!=VERSION: raise RuntimeError("score version changed; use new output")
     prior_seconds=progress["seconds"]
     existing={}
-    mf=a.output/"manifest.json"
-    if mf.exists():
-        for g in json.loads(mf.read_text())["groups"]:
-            for b in g["batches"]:
-                for r in json.loads((a.output/b["file"]).read_text()):existing[r["id"]]=r
+    for folder in (a.output,a.output/"expert"):
+        mf=folder/"manifest.json"
+        if mf.exists():
+            for g in json.loads(mf.read_text())["groups"]:
+                for b in g["batches"]:
+                    for r in json.loads((folder/b["file"]).read_text()):existing[r["id"]]=r
     files=HfApi().list_repo_files(src.REPO,repo_type="dataset",revision=src.REV)
     card=Path(src.download("README.md")).read_text()
     cfg=next(c for c in yaml.safe_load(card.split("---",2)[1])["configs"] if c["config_name"]=="default")
@@ -159,9 +161,10 @@ def main():
                 stats["read"]+=1
                 if r["mate_ply"] not in PLIES: continue
                 stats["target_length"]+=1
-                if not src.eligible(r): stats["source_quality_excluded"]+=1;continue
                 try:
-                    if not simple(r): stats["initial_exchange_or_capture"]+=1;continue
+                    reason=quality_reason(r)
+                    if reason: stats["source_quality_excluded"]+=1;stats["reject:"+reason]+=1;continue
+                    if not simple(r): stats["initial_exchange"]+=1;continue
                 except (ValueError,IndexError,KeyError):stats["invalid_line"]+=1;continue
                 stats["eligible"]+=1;selected[r["mate_ply"]][r["id"]]=(r,f)
         progress["metadata"][f]=dict(stats)
@@ -172,19 +175,22 @@ def main():
         progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
         groups={n:select([r for r in existing.values() if r["plies"]==n],a.goal) for n in PLIES}
         final=[r for n in PLIES for r in groups[n]]
+        experts={n:select([r for r in existing.values() if r["plies"]==n and r["expert"]],a.goal) for n in PLIES}
+        expert_rows=[r for n in PLIES for r in experts[n]]
         if final:split(final,a.output,True)
-        existing={r["id"]:r for r in final}
+        if expert_rows:split(expert_rows,a.output/"expert",True)
+        existing={r["id"]:r for r in final+expert_rows}
         progress["done"]=sorted(done);progress["quality_rejected"]=dict(rejects)
         emit(cp,progress)
         tech=Counter(t for r in final for t in r["techniques"])
         hist=Counter(f"{int(r['interest_score']//10)*10:02d}-{int(r['interest_score']//10)*10+9:02d}" for r in final)
         report={"source":src.REPO,"revision":src.REV,"source_default_total":TOTAL_SOURCE,"source_light_shards":len(light),"source_graph_shards":{n:len(v) for n,v in available.items()},
             "metadata_read":sum(s["read"] for s in progress["metadata"].values()),"metadata_quality_excluded":sum(s.get("source_quality_excluded",0)+s.get("invalid_line",0) for s in progress["metadata"].values()),
-            "initial_conditions_excluded":sum(s.get("initial_exchange_or_capture",0) for s in progress["metadata"].values()),"graph_candidates_processed":progress["graph_candidates"],"graph_rejections":dict(rejects),
-            "accepted":{n:len(v) for n,v in groups.items()},"score_histogram":dict(hist),"techniques":dict(tech),
+            "initial_conditions_excluded":sum(s.get("initial_exchange",0) for s in progress["metadata"].values()),"metadata_rejections_by_condition":dict(sum((Counter({k[7:]:v for k,v in s.items() if k.startswith("reject:")}) for s in progress["metadata"].values()),Counter())),"graph_candidates_processed":progress["graph_candidates"],"graph_rejections":dict(rejects),
+            "accepted":{n:len(v) for n,v in groups.items()},"expert_accepted":{n:len(v) for n,v in experts.items()},"expert_subset":True,"score_histogram":dict(hist),"techniques":dict(tech),
             "best":{n:{"id":v[0]["id"],"score":v[0]["interest_score"],"sfen":v[0]["sfen"],"pv":v[0]["pv"]} for n,v in groups.items() if v},
             "unread_source_rows":TOTAL_SOURCE-sum(s["read"] for s in progress["metadata"].values()),"elapsed_seconds_current":round(time.monotonic()-start,2),"cumulative_completed_seconds":progress["seconds"],
-            "quality_policy":"strict source flags, all stored proof nodes and legal coverage independently checked, python-shogi replay; source KH supplies no-longer-mate verdict","artistic_policy":"original 20 weights sum to 100; no human calibration; local causal estimates marked","checkpoint_pairs":len(done),"target_per_length":a.goal,"provisional_min_interest":30,"graph_processed_count_kind":"attempts; partially completed shards can be replayed"}
+            "quality_policy":"strict source flags, all stored proof nodes and legal coverage independently checked, python-shogi replay; source KH supplies no-longer-mate verdict","artistic_policy":"original 20 weights sum to 100; no human calibration; local causal estimates marked","checkpoint_pairs":len(done),"target_per_length":a.goal,"provisional_min_interest":None,"graph_processed_count_kind":"attempts; partially completed shards can be replayed"}
         emit(a.output/"report.json",report);print("RESULT",json.dumps(report,ensure_ascii=False),flush=True)
     # Round robin by length; short time budget cannot starve 11/13-ply classes.
     for index in range(a.tree_shards):
