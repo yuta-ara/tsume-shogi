@@ -10,7 +10,7 @@
 <div class="hand"><span class="hand-label">持ち駒</span><div class="handpieces" id="hand"></div></div>
 <div class="promotion" id="promotion" hidden><button id="promote">成る</button><button id="unpromote">不成</button><button id="cancel">取消</button></div>
 <div class="controls"><button id="retry" disabled>やり直す</button><button id="hint" disabled>ヒント</button><button id="next" class="primary" disabled>次の問題 ↑</button></div>
-<p id="error" hidden></p><p class="foot">駒を選んで移動先をタップ。持ち駒も打てます。玉方は最長の応手を自動で返します。上スワイプで次の問題。残りの駒は玉方の持ち駒です。攻方の検査用の玉は非表示です。</p>
+<p id="error" hidden></p><p class="foot" id="source-note"></p><p class="foot">駒を選んで移動先をタップ。持ち駒も打てます。玉方は最長の応手を自動で返します。上スワイプで次の問題。残りの駒は玉方の持ち駒です。攻方の検査用の玉は非表示です。</p>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -25,7 +25,7 @@ function render(){if(!shown)return;const {board,h}=parse(shown);const ts=targets
 function reset(){epoch++;node=problem.tree;shown=node.sfen;selected=null;pending=null;last=[];busy=false;ended=false;status(problem.plies+'手詰');render()}
 function next(){if(busy||!pool.length)return;index=(index+1)%pool.length;problem=pool[index];reset()}
 function choose(n){epoch++;pool=puzzles.filter(p=>p.plies===n);for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}index=0;problem=pool[0];for(const b of $('tabs').children)b.classList.toggle('active',+b.dataset.n===n);reset()}
-function clickSquare(sq,p){if(busy||ended||pending)return;if(p&&!p.enemy&&p.p!=='K'){selected=selected===sq?null:sq;render();return}if(!selected)return;const opts=Object.keys(node.moves).filter(m=>m.slice(0,4)===selected+sq);if(!opts.length){status('その手は指せません');return}if(opts.length>1){pending=opts;render();return}play(opts[0])}
+function clickSquare(sq,p){if(busy||ended||pending)return;if(p&&!p.enemy&&p.p!=='K'){selected=selected===sq?null:sq;render();return}if(!selected)return;const opts=Object.keys(node.moves).filter(m=>m.slice(0,4)===selected+sq);if(!opts.length){status('王手になる手を指してください');return}if(opts.length>1){pending=opts;render();return}play(opts[0])}
 function play(m){if(busy||ended||!node.moves[m])return;pending=null;const move=node.moves[m];if(move.kind==='noncheck'){status('王手をかけてください','fail');render();return}selected=null;shown=move.sfen;last=[m.slice(0,2),m.slice(2,4)];busy=true;const ticket=++epoch;
 if(move.kind==='mate'){busy=false;ended=true;solved++;attempts++;status('正解！ 詰み','win');render();return}
 status(move.kind==='correct'?'玉方の応手…':'玉方の応手…');render();
@@ -38,5 +38,5 @@ $('next').onclick=next;
 $('hint').onclick=()=>{if(!node||busy||ended)return;const m=Object.keys(node.moves).find(m=>['mate','correct'].includes(node.moves[m].kind));if(m){selected=m.slice(0,2);status('この駒で王手！');render()}};
 for(const c of '987654321'){const e=document.createElement('span');e.textContent=c;$('files').append(e)}for(const c of '一二三四五六七八九'){const e=document.createElement('span');e.textContent=c;$('ranks').append(e)}
 let touch=null;document.addEventListener('touchstart',e=>{touch=[e.touches[0].clientX,e.touches[0].clientY]},{passive:true});document.addEventListener('touchend',e=>{if(!touch)return;const dx=e.changedTouches[0].clientX-touch[0],dy=e.changedTouches[0].clientY-touch[1];touch=null;if(dy<-65&&Math.abs(dx)<Math.abs(dy)*.65)next()},{passive:true});
-fetch('./puzzles.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('問題データが未生成です');return r.json()}).then(rows=>{if(!Array.isArray(rows)||!rows.length)throw Error('問題がありません');puzzles=rows;for(const n of [...new Set(rows.map(p=>p.plies))].sort((a,b)=>a-b)){const b=document.createElement('button');b.textContent=n+'手詰';b.dataset.n=n;b.onclick=()=>choose(n);$('tabs').append(b)}choose(+ $('tabs').firstChild.dataset.n)}).catch(e=>{status('読み込みに失敗しました','fail');$('error').hidden=false;$('error').textContent=e.message+'。問題生成後に再読み込みしてください。'});
+fetch('./curated-v6.json',{cache:'no-cache'}).then(async r=>{if(r.status===404){$('source-note').textContent='試作問題（厳選版の準備中）';r=await fetch('./puzzles.json',{cache:'no-cache'})}else if(r.ok){$('source-note').innerHTML='問題：<a href="https://huggingface.co/datasets/tokoroten-jp/generated-tsume-shogi">Generated Tsume-Shogi</a> by Shinta Nakayama, v6 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 条件抽出・応手データ変換。由来：<a href="https://yaneuraou.yaneu.com/2020/12/25/christmas-present/">やねうら王 実戦詰み局面集（2020）</a>（該当問題）'}if(!r.ok)throw Error('問題データが未生成です');return r.json()}).then(rows=>{if(!Array.isArray(rows)||!rows.length)throw Error('問題がありません');puzzles=rows;for(const n of [...new Set(rows.map(p=>p.plies))].sort((a,b)=>a-b)){const b=document.createElement('button');b.textContent=n+'手詰';b.dataset.n=n;b.onclick=()=>choose(n);$('tabs').append(b)}choose(+ $('tabs').firstChild.dataset.n)}).catch(e=>{status('読み込みに失敗しました','fail');$('error').hidden=false;$('error').textContent=e.message+'。問題生成後に再読み込みしてください。'});
 </script></body></html>
