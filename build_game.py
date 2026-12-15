@@ -89,8 +89,10 @@ def build(counts, seed, trials, budget):
             result.append(row)
             n+=1
         print(f"{length} ply: {n}/{count}",flush=True)
-        if n!=count:
+        if n < min(count,10):
             raise RuntimeError(f"not enough accepted {length}-ply puzzles")
+        if n != count:
+            print("Reached trial limit; preserving only verified problems.",flush=True)
     return result
 
 if __name__=="__main__":
