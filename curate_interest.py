@@ -17,7 +17,7 @@ from split_puzzles import split
 
 PLIES=(5,7,9,11,13)
 src.PLIES=PLIES
-VERSION="2.0-quality-only"
+VERSION="3.0-expert-definition"
 TOTAL_SOURCE=13_751_163
 
 def emit(path,value):
@@ -122,6 +122,12 @@ def select(rows,goal):
         if len(chosen)>=goal: break
     return chosen
 
+def clean_split(rows,folder):
+    m=split(rows,folder,True)
+    keep={b["file"] for g in m["groups"] for b in g["batches"]}
+    for f in folder.glob("ply*-*.json"):
+        if f.name not in keep: f.unlink()
+
 def main():
     global PLIES
     p=argparse.ArgumentParser()
@@ -129,6 +135,7 @@ def main():
     p.add_argument("--partition",type=int,default=0)
     p.add_argument("--partitions",type=int,default=1)
     p.add_argument("--total-goal",type=int,default=0)
+    p.add_argument("--normal-cap",type=int,default=0)
     p.add_argument("--goal",type=int,default=1000)
     p.add_argument("--light-shards",type=int,default=4)
     p.add_argument("--tree-shards",type=int,default=3)
@@ -183,21 +190,30 @@ def main():
     def checkpoint():
         nonlocal existing
         progress["seconds"]=round(prior_seconds+time.monotonic()-start,2)
-        limited=select(list(existing.values()),a.total_goal) if a.total_goal else list(existing.values())
-        groups={n:select([r for r in limited if r["plies"]==n],a.goal) for n in PLIES}
+        all_rows=list(existing.values())
+        if a.normal_cap:
+            # Keep up to 1000 ordinary puzzles per bucket, plus every distinct expert.
+            ordinary=select([r for r in all_rows if not r["expert"]],a.normal_cap)
+            expert_rows=select([r for r in all_rows if r["expert"]],len(all_rows)+1)
+            limited=ordinary+expert_rows
+        else:
+            limited=select(all_rows,a.total_goal) if a.total_goal else all_rows
+            expert_rows=select([r for r in limited if r["expert"]],len(limited)+1)
+        groups={n:select([r for r in limited if r["plies"]==n],len(limited)+1) for n in PLIES}
         final=[r for n in PLIES for r in groups[n]]
-        experts={n:select([r for r in limited if r["plies"]==n and r["expert"]],a.goal) for n in PLIES}
+        experts={n:[r for r in final if r["plies"]==n and r["expert"]] for n in PLIES}
         expert_rows=[r for n in PLIES for r in experts[n]]
-        if final:split(final,a.output,True)
-        if expert_rows:split(expert_rows,a.output/"expert",True)
+        if final:clean_split(final,a.output)
+        if expert_rows:clean_split(expert_rows,a.output/"expert")
         existing={r["id"]:r for r in final+expert_rows}
         progress["done"]=sorted(done);progress["quality_rejected"]=dict(rejects)
         emit(cp,progress)
         tech=Counter(t for r in final for t in r["techniques"])
         hist=Counter(f"{int(r['interest_score']//10)*10:02d}-{int(r['interest_score']//10)*10+9:02d}" for r in final)
-        report={"source":src.REPO,"revision":src.REV,"source_default_total":TOTAL_SOURCE,"source_light_shards":len(light),"source_graph_shards":{n:len(v) for n,v in available.items()},
+        required={lf+"|"+f for n in PLIES for f in available[n][:a.tree_shards] for lf in {lf for _,lf in selected[n].values()}}
+        report={"remaining_graph_pairs":len(required-done),"scan_complete":len(progress["metadata"])==len(light) and not(required-done),"normal_cap_per_bucket":a.normal_cap,"source":src.REPO,"revision":src.REV,"source_default_total":TOTAL_SOURCE,"source_light_shards":len(light),"source_graph_shards":{n:len(v) for n,v in available.items()},
             "metadata_read":sum(s["read"] for s in progress["metadata"].values()),"metadata_quality_excluded":sum(s.get("source_quality_excluded",0)+s.get("invalid_line",0) for s in progress["metadata"].values()),
-            "initial_conditions_excluded":sum(s.get("initial_exchange",0) for s in progress["metadata"].values()),"metadata_rejections_by_condition":dict(sum((Counter({k[7:]:v for k,v in s.items() if k.startswith("reject:")}) for s in progress["metadata"].values()),Counter())),"graph_candidates_processed":progress["graph_candidates"],"graph_rejections":dict(rejects),
+            "initial_conditions_excluded":sum(s.get("initial_exchange",0) for s in progress["metadata"].values()),"metadata_rejections_by_condition":dict(sum((Counter({k[7:]:v for k,v in s.items() if k.startswith("reject:")}) for s in progress["metadata"].values()),Counter())),"graph_candidates_processed":progress["graph_candidates"],"quality_pass_attempts":progress.get("quality_pass_attempts",0),"expert_pass_attempts":progress.get("expert_pass_attempts",0),"graph_rejections":dict(rejects),
             "accepted":{n:len(v) for n,v in groups.items()},"expert_accepted":{n:len(v) for n,v in experts.items()},"expert_subset":True,"score_histogram":dict(hist),"techniques":dict(tech),
             "best":{n:{"id":v[0]["id"],"score":v[0]["interest_score"],"sfen":v[0]["sfen"],"pv":v[0]["pv"]} for n,v in groups.items() if v},
             "unread_source_rows":TOTAL_SOURCE-sum(s["read"] for s in progress["metadata"].values()),"elapsed_seconds_current":round(time.monotonic()-start,2),"cumulative_completed_seconds":progress["seconds"],
@@ -222,6 +238,8 @@ def main():
                     for rows,rej in pool.map(score_chunk,[c for c in chunks if c]):
                         rejects.update(rej)
                         for r in rows:existing[r["id"]]=r
+                        progress["quality_pass_attempts"]=progress.get("quality_pass_attempts",0)+len(rows)
+                        progress["expert_pass_attempts"]=progress.get("expert_pass_attempts",0)+sum(r["expert"] for r in rows)
                     progress["graph_candidates"]+=len(items)
                     if a.total_goal and len(existing)>=a.total_goal and len(select(list(existing.values()),a.total_goal))>=a.total_goal:
                         completed=False;break
