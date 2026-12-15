@@ -15,7 +15,7 @@ REPO="tokoroten-jp/generated-tsume-shogi"
 REV="v6"
 PLIES=(1,3,5,7,9)
 FLAGS=("has_yozume","has_yozume_in_variation","final_move_alternatives","has_dual","has_koma_amari","is_reducible","has_inert_piece","has_futile_interposition")
-COLS=["id","sfen","mate_ply","main_line","is_representative","unique_first_move","defense_coverage_verified","pipeline_version","judge_engine","origins","solver_nodes","has_tesuji",*FLAGS]
+COLS=["id","sfen","mate_ply","main_line","is_representative","unique_first_move","defense_coverage_verified","pipeline_version","judge_engine","origins","solver_nodes","solver_nodes_kind","solver_nodes_proof","solver_nodes_non_futile","has_tesuji",*FLAGS]
 
 def download(path):
     return hf_hub_download(REPO,path,repo_type="dataset",revision=REV)
@@ -154,7 +154,7 @@ def convert(row, raw):
             node=next(r["next"] for r in m["replies"] if r["move"]==pv[i+1])
     return {"id":row["id"],"sfen":row["sfen"],"plies":row["mate_ply"],"pv":pv,
             "tree":tree,"source":"Generated Tsume-Shogi v6","origins":row["origins"],
-            "judge_engine":row["judge_engine"],"solver_nodes":row["solver_nodes"],"has_tesuji":row["has_tesuji"]}
+            "judge_engine":row["judge_engine"],"solver_nodes":row["solver_nodes"],"solver_nodes_kind":row["solver_nodes_kind"],"solver_nodes_proof":row["solver_nodes_proof"],"solver_nodes_non_futile":row["solver_nodes_non_futile"],"has_tesuji":row["has_tesuji"]}
 
 def main():
     p=argparse.ArgumentParser()
