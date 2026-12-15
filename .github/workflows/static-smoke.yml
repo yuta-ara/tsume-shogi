@@ -76,7 +76,7 @@ jobs:
             assert.equal(await page.locator('#board button').count(),81);
             assert(await page.getByRole('tab').count()>=1);
             if(!(await page.locator('#mate-select option[value="3"]').count())){
-              await page.locator('#class-tabs button[data-base="./data/v6"]').click();
+              await page.locator('#class-tabs button[data-base="./data/interest-v3"]').click();
               await page.waitForFunction(()=>!loading);
             }
             await page.selectOption('#sort-select','default');
