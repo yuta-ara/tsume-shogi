@@ -7,7 +7,7 @@ import random
 import time
 import cshogi
 import shogi
-from generate_tsume import TOTAL, position, verify, identity, Solver, BudgetExceeded
+from generate_tsume import TOTAL, position, sfen, verify, identity, Solver, BudgetExceeded
 from build_game import tree
 from split_puzzles import split
 
@@ -162,9 +162,79 @@ def seed_positions():
                 except ValueError: continue
     return seeds,known
 
+def square(xy):
+    return str(9-xy[0])+chr(97+xy[1])
+
+def same_board(a,b):
+    return a.sfen().rsplit(" ",1)[0]==b.sfen().rsplit(" ",1)[0]
+
+def reverse_two(rng, cells, hand):
+    """Prepend a legal checking move and king evasion to an existing mate.
+    Restore a captured attacking piece in some candidates (sacrifice).
+    Every reverse construction is validated by forward replay.
+    """
+    goal=position(cells,hand)
+    if goal is None: return None
+    kx,ky=next(xy for xy,p in cells.items() if p=="k")
+    dest=(kx,ky)
+    neighbors=[(kx+dx,ky+dy) for dx in (-1,0,1) for dy in (-1,0,1)
+               if (dx or dy) and 0<=kx+dx<9 and 0<=ky+dy<9 and (kx+dx,ky+dy) not in cells]
+    rng.shuffle(neighbors)
+    for old in neighbors[:4]:
+        base=dict(cells);base.pop(dest);base[old]="k"
+        remaining=TOTAL.copy()
+        for p in base.values():
+            if p.upper()!="K": remaining[p.upper()]-=1
+        remaining.subtract(hand)
+        available=[p for p in "RBGGSNLP" if remaining[p]>0]
+        restored=[None]+rng.sample(available,min(3,len(available)))
+        rng.shuffle(restored)
+        for captured in restored:
+            mid=dict(base)
+            if captured: mid[dest]=captured
+            try:
+                after=cshogi.Board(sfen(mid,hand,"w"))
+                if not after.is_check(): continue
+                reply=square(old)+square(dest)
+                if reply not in {cshogi.move_to_usi(m) for m in after.legal_moves}: continue
+                after.push_usi(reply)
+                if not same_board(after,goal): continue
+                after.pop()
+                targets=[xy for xy,p in mid.items() if p.isupper() and p!="K"]
+                if captured: targets=[dest]+[xy for xy in targets if xy!=dest]
+                else: rng.shuffle(targets)
+                for target in targets[:5]:
+                    p=mid[target]
+                    options=[None]+[(x,y) for x in range(9) for y in range(9)
+                                    if (x,y) not in mid and max(abs(x-target[0]),abs(y-target[1]))<=4]
+                    rng.shuffle(options)
+                    for origin in options[:14]:
+                        prev=dict(mid);prev.pop(target);held=hand.copy()
+                        if origin is None:
+                            held[p]+=1;attack=p+"*"+square(target)
+                        else:
+                            prev[origin]=p;attack=square(origin)+square(target)
+                        try:
+                            before=position(prev,held)
+                            if before is None: continue
+                            if attack not in {cshogi.move_to_usi(m) for m in before.check_moves}: continue
+                            if attack not in {cshogi.move_to_usi(m) for m in before.legal_moves}: continue
+                            before.push_usi(attack)
+                            if not same_board(before,after): continue
+                            return prev,held
+                        except (ValueError,RuntimeError): continue
+            except (ValueError,RuntimeError): continue
+    return None
+
 def mutate(rng,seeds,length):
-    options=[s for s in seeds if abs(s[0]-length)<=4] or seeds
-    if not options or rng.random()<0.15: return (*candidate(rng,length),False)
+    # Most candidates extend a real solution by exactly two plies.
+    parents=[s for s in seeds if s[0]==length-2]
+    if parents and rng.random()<0.85:
+        _,cells,hand=rng.choice(parents)
+        predecessor=reverse_two(rng,cells,hand)
+        if predecessor is not None: return (*predecessor,True)
+    options=[s for s in seeds if s[0]==length] or [s for s in seeds if abs(s[0]-length)<=2] or seeds
+    if not options or rng.random()<0.05: return (*candidate(rng,length),False)
     _,cells,hand=rng.choice(options)
     cells=dict(cells);hand=hand.copy()
     kx,ky=next(xy for xy,p in cells.items() if p=="k")
@@ -189,6 +259,8 @@ def generate(a):
     previous=read_catalog(a.out)
     seen={r["id"] for r in previous}
     seeds,known=seed_positions()
+    for r in previous:
+        cells,hand=reconstruct(r["sfen"]);seeds.append((r["plies"],cells,hand))
     known.update(pattern(r) for r in previous)
     remaining=max(0,TARGET-len(previous))
     print("TARGET",TARGET,"already",len(previous),"seed_positions",len(seeds),flush=True)
@@ -201,12 +273,16 @@ def generate(a):
             end=time.monotonic()+a.seconds
             count=attempts=0
             rejects=Counter()
+            tried=set()
+            print("START",length,"parents",sum(p[0]==length-2 for p in seeds),flush=True)
             while remaining>0 and count<a.count and attempts<a.trials and time.monotonic()<end:
                 attempts+=1
                 cells,hand,derived=mutate(rng,seeds,length)
                 try:
                     key=identity(cells,hand)
-                    if key in seen: continue
+                    if key in seen or key in tried:
+                        rejects["duplicate_candidate"]+=1;continue
+                    tried.add(key)
                     board=position(cells,hand)
                     if board is None or len(list(board.check_moves))<3:
                         rejects["invalid_or_few_checks"]+=1;continue
@@ -215,6 +291,10 @@ def generate(a):
                     rejects["native_mate"]+=1
                     if short.search(board):
                         rejects["native_short_mate"]+=1;continue
+                    # The native candidate has the requested length or is unresolved
+                    # at the shorter bound. Keep it as a generation seed, not a puzzle.
+                    if len([x for x in seeds if x[0]==length])<3000:
+                        seeds.append((length,dict(cells),hand.copy()))
                     row=verify(cells,hand,length,a.budget)
                     if not row:
                         rejects["strict_proof_failed"]+=1;continue
@@ -279,11 +359,11 @@ def check(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("stage",choices=["generate","check"])
-    p.add_argument("--plies",nargs="+",type=int,default=[15,17,19,21,23,25,27,29,31])
+    p.add_argument("--plies",nargs="+",type=int,default=[15,17,19,21,13,11,23,25,27,29,31])
     p.add_argument("--count",type=int,default=10000)
     p.add_argument("--seconds",type=int,default=180)
     p.add_argument("--trials",type=int,default=100000)
-    p.add_argument("--budget",type=int,default=100000)
+    p.add_argument("--budget",type=int,default=1000000)
     p.add_argument("--seed",type=int,default=20261216)
     p.add_argument("--raw",type=Path,default=Path("generated-candidates.jsonl"))
     p.add_argument("--stats",type=Path,default=Path("generated-stats.json"))

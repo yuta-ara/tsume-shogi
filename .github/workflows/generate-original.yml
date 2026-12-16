@@ -9,7 +9,7 @@ on:
     inputs:
       plies:
         description: Odd lengths 11 or greater (space separated, max 99)
-        default: '15 17 19 21 23 25 27 29 31'
+        default: '15 17 19 21 13 11 23 25 27 29 31'
         type: string
       count:
         description: Candidate acceptance target per odd length (catalog total capped at 10000)
@@ -17,21 +17,21 @@ on:
         type: string
       seconds:
         description: Soft time limit per length
-        default: '240'
+        default: '90'
         type: string
       budget:
         description: Max nodes per solver
-        default: '100000'
+        default: '1000000'
         type: string
 permissions:
   contents: write
 concurrency:
   group: generate-original-tsume
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   generate-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,15 +52,15 @@ jobs:
           python-version: '3.12'
       - if: steps.target.outputs.done != 'true'
         run: python -m pip install cshogi==1.2.0 python-shogi==1.1.1
-      - name: Generate long candidates (random and mutation)
+      - name: Generate long candidates (reverse legal extension and mutation)
         if: steps.target.outputs.done != 'true'
         env:
-          PLIES: ${{ inputs.plies || '15 17 19 21 23 25 27 29 31' }}
+          PLIES: ${{ inputs.plies || '15 17 19 21 13 11 23 25 27 29 31' }}
           COUNT: ${{ inputs.count || '10000' }}
-          SECONDS_LIMIT: ${{ inputs.seconds || '240' }}
-          BUDGET: ${{ inputs.budget || '100000' }}
+          SECONDS_LIMIT: ${{ inputs.seconds || '90' }}
+          BUDGET: ${{ inputs.budget || '1000000' }}
         run: |
-          python -m py_compile generate_pipeline.py
+          python -m py_compile generate_pipeline.py generate_tsume.py
           python -c 'import cshogi; d=cshogi.DfPn(15,1000); assert hasattr(cshogi.Board(),"check_moves"); assert isinstance(d.search(cshogi.Board()),bool); print("Native df-pn search available")'
           read -r -a lengths <<< "$PLIES"
           # Use at most two processes on the runner, each with separate intermediate files.
@@ -79,7 +79,7 @@ jobs:
       - name: Check saved candidates with independent move library
         if: steps.target.outputs.done != 'true'
         env:
-          BUDGET: ${{ inputs.budget || '100000' }}
+          BUDGET: ${{ inputs.budget || '1000000' }}
         run: python generate_pipeline.py check --budget "$BUDGET" --seed "$GITHUB_RUN_ID"
       - name: Save verified catalog only (no Actions artifacts)
         if: steps.target.outputs.done != 'true'

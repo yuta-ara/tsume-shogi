@@ -70,44 +70,57 @@ class Solver:
         self.nodes = 0
         self.cache = {}
 
-    def distance(self, board, depth):
-        """Minimax mate distance <= depth, else None. Attacker must check."""
-        key = (board.sfen().rsplit(" ",1)[0], depth)
-        if key in self.cache:
-            return self.cache[key]
-        self.nodes += 1
-        if self.nodes > self.budget:
-            raise BudgetExceeded()
-        black = board.turn == BLACK
+    def can_mate(self, board, depth):
+        """Bounded AND/OR proof with early cutoffs and monotonic memoization.
+        Failed depths and successful depths are stored separately; budget
+        exhaustion is never cached as a refutation.
+        """
+        key=board.sfen().rsplit(" ",1)[0]
+        lo,hi=self.cache.get(key,(-1,10**9))
+        if depth<=lo: return False
+        if depth>=hi: return True
+        self.nodes+=1
+        if self.nodes>self.budget: raise BudgetExceeded()
+        black=board.turn==BLACK
         if not black and not board.is_check():
-            return None
-        moves = list(board.legal_moves)
-        if not moves:
-            return 0 if not black and board.is_check() else None
-        if depth == 0:
-            return None
-        best = None
-        if black:
-            checking=set(board.check_moves)
-            moves=[move for move in moves if move in checking]
-        for move in moves:
-            board.push(move)
-            try:
-                d = self.distance(board, depth-1) if not black or board.is_check() else None
-            finally:
-                board.pop()
-            if black:
-                if d is not None:
-                    best = d+1 if best is None else min(best,d+1)
-                    if best == 1:
-                        break
+            result=False
+        elif black:
+            if depth==0: result=False
             else:
-                if d is None:
-                    self.cache[key] = None
-                    return None
-                best = d+1 if best is None else max(best,d+1)
-        self.cache[key] = best
-        return best
+                checks=set(board.check_moves)
+                moves=[m for m in board.legal_moves if m in checks]
+                result=False
+                for move in moves:
+                    board.push(move)
+                    try:
+                        if board.is_check() and self.can_mate(board,depth-1):
+                            result=True;break
+                    finally: board.pop()
+        else:
+            moves=list(board.legal_moves)
+            if not moves: result=True
+            elif depth==0: result=False
+            else:
+                result=True
+                for move in moves:
+                    board.push(move)
+                    try:
+                        if not self.can_mate(board,depth-1):
+                            result=False;break
+                    finally: board.pop()
+        lo2,hi2=self.cache.get(key,(-1,10**9))
+        self.cache[key]=(lo2,min(hi2,depth)) if result else (max(lo2,depth),hi2)
+        return result
+
+    def distance(self, board, depth):
+        if not self.can_mate(board,depth): return None
+        parity=1 if board.turn==BLACK else 0
+        low=0; high=(depth-parity)//2
+        while low<high:
+            mid=(low+high)//2
+            if self.can_mate(board,2*mid+parity): high=mid
+            else: low=mid+1
+        return 2*low+parity
 
     def certify(self, board, depth):
         """Unique checking attack at every branch within its remaining bound.
