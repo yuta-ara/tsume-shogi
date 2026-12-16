@@ -34,30 +34,41 @@ def seedfiles(a):
     work=a.work.resolve();work.mkdir(parents=True,exist_ok=True)
     allrows=list(candidates(a.upstream))
     if not allrows: raise RuntimeError("upstream seed collection missing")
-    excluded=[s+" moves "+" ".join(pv) for s,pv in allrows]
+    local=[]
     for root in (Path("data/interest-v4"),OUT):
         for r in read_catalog(root):
-            if r["plies"]>=11: excluded.append(r["sfen"]+" moves "+" ".join(r["pv"]))
-    (work/"excluded.txt").write_text("\n".join(excluded)+"\n")
+            if r["plies"]>=11: local.append((r["sfen"],r["pv"]))
+    def write(path, rows):
+        # Upstream enforces at most 1,000,000 move words per file.
+        rows=list(rows)
+        total=sum(len(pv) for _,pv in rows)
+        if total>1000000 or len(rows)>200000:
+            raise ValueError(f"input cap exceeded {path}: {total}")
+        path.write_text("".join(s+" moves "+" ".join(pv)+"\n" for s,pv in rows))
+        return len(rows),total
     print("UPSTREAM DONORS",len(allrows),flush=True)
     for n in a.plies:
-        # Existing certified long works are donors only, not newly generated questions.
-        seeds=[s+" moves "+" ".join(pv) for s,pv in allrows if n-6<=len(pv)<=n-2]
-        (work/f"seed{n}.txt").write_text("\n".join(seeds)+"\n")
-        print("SEEDS",n,len(seeds),flush=True)
+        seeds=[(s,pv) for s,pv in allrows if n-6<=len(pv)<=n-2]
+        donor=[(s,pv) for s,pv in allrows if n-10<=len(pv)<=n+6]
+        # Full same-length exclusions; final validator additionally checks all lengths.
+        excluded=[(s,pv) for s,pv in allrows+local if len(pv)==n]
+        print("INPUTS",n,"seeds",write(work/f"seed{n}.txt",seeds),
+              "donors",write(work/f"donor{n}.txt",donor),
+              "excluded",write(work/f"exclude{n}.txt",excluded),flush=True)
 
 def run_cli(a):
     work=a.work.resolve()
     cli=a.cli.resolve()
+    failures={}
     for n in a.plies:
         output=work/f"new{n}.txt";ck=work/f"grow{n}.json"
         cmd=[str(cli),"grow-tsume","--target-moves",str(n),
              "--max-positions","25","--beam-width","32","--branch-factor","48",
              "--max-attack-pieces","20","--max-defend-pieces","14","--step-timeout-ms","1500",
              "--verify-query-timeout-ms","5000","--verify-budget-seconds","90",
-             "--seed-file",str(work/f"seed{n}.txt"),"--donor-file",str(work/"excluded.txt"),
-             "--exclude-file",str(work/"excluded.txt"),"--checkpoint-path",str(ck),
-             "--output-path",str(output),"--stdin-control"]
+             "--seed-file",str(work/f"seed{n}.txt"),"--donor-file",str(work/f"donor{n}.txt"),
+             "--exclude-file",str(work/f"exclude{n}.txt"),"--checkpoint-path",str(ck),
+             "--output-path",str(output),"--stdin-control","--threads","1","--hash-mb","128"]
         print("CLI START",n,flush=True)
         with (work/f"cli{n}.jsonl").open("w") as log:
             proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,text=True)
@@ -67,10 +78,14 @@ def run_cli(a):
                 except BrokenPipeError: pass
                 try: proc.wait(timeout=30)
                 except subprocess.TimeoutExpired: proc.kill();proc.wait()
-        if proc.returncode not in (0,-9,-15): 
-            print((work/f"cli{n}.jsonl").read_text()[-4000:],flush=True)
-            raise RuntimeError(f"upstream CLI failed {n}: {proc.returncode}")
+        tail=(work/f"cli{n}.jsonl").read_text()[-4000:]
+        print("CLI LOG",n,tail,flush=True)
+        if proc.returncode not in (0,-9,-15):
+            failures[n]=proc.returncode
+            print("CLI FAILED",n,proc.returncode,flush=True)
         print("CLI RESULT",n,len(list(read_lines(output))),flush=True)
+    (work/"grow-failures.json").write_text(json.dumps(failures))
+    if failures: raise RuntimeError(f"upstream CLI failures: {failures}")
 
 def prove(task):
     s,pv,origin,budget=task
@@ -173,6 +188,7 @@ def validate(a):
             if f.name not in keep:f.unlink()
     report={"strategy":"upstream grow-tsume + novel certified-line suffixes; strict independent proof",
             "upstream_revision":REV,"candidate_count":len(tasks),"outcomes":dict(counts),
+            "generator_failures":json.loads((a.work/"grow-failures.json").read_text()) if (a.work/"grow-failures.json").exists() else {},
             "new_by_length":dict(Counter(r["plies"] for r in accepted)),
             "catalog_counts":dict(Counter(r["plies"] for r in rows)),
             "total":len(rows),"target":TARGET,"remaining":TARGET-len(rows),

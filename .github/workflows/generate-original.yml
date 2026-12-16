@@ -10,7 +10,7 @@ permissions:
   contents: write
 concurrency:
   group: generate-original-tsume
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   generate-check:
     runs-on: ubuntu-latest
@@ -59,12 +59,18 @@ jobs:
           cmake -S "$UPSTREAM" -B "$UPSTREAM/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_P2P_PLAY=OFF -DBUILD_TESTING=OFF
           cmake --build "$UPSTREAM/build" --target shogiboardq-cli --parallel 2
           "$UPSTREAM/build/shogiboardq-cli" --help
+          "$UPSTREAM/build/shogiboardq-cli" list-engines
+          "$RUNNER_TEMP/tsume-venv/bin/python" -c 'import cshogi, shogi; print("Python verification imports OK")'
       - name: Run upstream long mate generator
+        id: grow
+        continue-on-error: true
         if: steps.target.outputs.done != 'true'
-        run: $RUNNER_TEMP/tsume-venv/bin/python library_long.py grow --upstream "$UPSTREAM" --cli "$UPSTREAM/build/shogiboardq-cli"
+        run: |
+          "$RUNNER_TEMP/tsume-venv/bin/python" library_long.py grow --upstream "$UPSTREAM" --cli "$UPSTREAM/build/shogiboardq-cli"
       - name: Independently validate new candidates
         if: steps.target.outputs.done != 'true'
-        run: $RUNNER_TEMP/tsume-venv/bin/python library_long.py validate --upstream "$UPSTREAM" --seed "$GITHUB_RUN_ID"
+        run: |
+          "$RUNNER_TEMP/tsume-venv/bin/python" library_long.py validate --upstream "$UPSTREAM" --seed "$GITHUB_RUN_ID"
       - name: Commit only independently verified puzzles and report
         if: steps.target.outputs.done != 'true'
         run: |
@@ -76,3 +82,6 @@ jobs:
             git pull --rebase origin main
             git push origin HEAD:main
           fi
+      - name: Report upstream generation errors without discarding verified output
+        if: steps.grow.outcome == 'failure'
+        run: exit 1
