@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "first_min": 3,
+  "exchange_max": 10,
+  "alternatives_max": 30,
+  "weights": {
+    "first": 8, "sacrifices": 7, "exchanges": -2, "blocks": 4,
+    "nonpromotions": 9, "limited_drops": 3, "limited_moves": 3,
+    "king_steps": 1, "surprises": 3, "alternatives": 1
+  }
+}

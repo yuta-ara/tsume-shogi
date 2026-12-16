@@ -92,45 +92,6 @@ struct Check {
             throw Reject{"removable"};
         }
     }
-    // Describe the displayed principal line. None of these features affects the proof.
-    string features(Position p, const string& pv) {
-        vector<Move> moves;
-        istringstream input(pv);
-        string usi;
-        Position tmp=p;
-        while(input>>usi) {
-            auto m=tmp.parse_usi_move(usi);
-            if(!m || !tmp.do_move(*m)) throw Unknown{};
-            moves.push_back(*m);
-        }
-        int first=0,sac=0,exchange=0,block=0,decline=0,drop=0,move=0,walk=0,surprise=0,tries=0;
-        for(size_t i=0;i<moves.size();++i) {
-            auto m=moves[i];
-            if(i%2==0) {
-                auto checks=p.generate_checking_moves();
-                if(!i) first=checks.size();
-                tries+=int(checks.size())-1;
-                set<int> targets;
-                for(auto c:checks) {
-                    if(!m.promote && c.promote && m.from==c.from && m.to==c.to) ++decline;
-                    if(c.drop==m.drop && c.piece==m.piece && c.from==m.from) targets.insert(c.to);
-                }
-                if(targets.size()>1) ++(m.drop?drop:move);
-                bool taken=i+1<moves.size() && moves[i+1].to==m.to;
-                if(taken && (p.piece_at(m.to) || (i+2<moves.size() && moves[i+2].to==m.to)))
-                    ++exchange;
-                else if(taken) ++sac;
-                if((taken && (m.piece==PieceType::Rook || m.piece==PieceType::Bishop)) ||
-                   (checks.size()>=4 && !p.piece_at(m.to) && !m.promote)) ++surprise;
-            } else if(m.piece==PieceType::King) ++walk;
-            else if(!p.piece_at(m.to)) ++block;
-            if(!p.do_move(m)) throw Unknown{};
-        }
-        ostringstream out;
-        out<<first<<' '<<sac<<' '<<exchange<<' '<<block<<' '<<decline<<' '<<drop<<' '
-           <<move<<' '<<walk<<' '<<surprise<<' '<<tries;
-        return out.str();
-    }
     void run(string input) {
         istringstream in(input);
         int n,ms;
@@ -150,8 +111,6 @@ struct Check {
             int mainTies=ties;
             minimal(p,n);
             ties=mainTies;
-            stage="replay";
-            line=features(p,line)+" "+line;
         } catch(const Reject& e) {reason=e.reason;}
           catch(const Unknown&) {reason="unknown_"+stage;}
         cout<<reason<<" "<<nodes<<" "<<cuts<<" "<<ties<<" "

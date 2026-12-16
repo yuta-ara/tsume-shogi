@@ -1,5 +1,5 @@
 import subprocess
-from seeds import key
+from identity import key
 
 p = '+Ln7/1g1g5/kP7/2+B6/9/3L5/9/9/9 b Rrb2g4s3n2l17p 1'
 assert key(p) == key('7n+L/5g1g1/7Pk/6+B2/9/5L3/9/9/9 b Rrb2g4s3n2l17p 8')

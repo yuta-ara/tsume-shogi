@@ -1,72 +1,151 @@
-name: Generate and publish verified long mates
+name: Long mates · independent stages
 on:
   push:
-    branches: [main]
+    branches: [longmate-pipeline-v2]
     paths: ['longmate/**', '.github/workflows/generate-original.yml']
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        required: true
+        options: [generate, extract, verify, score, publish, all, compact, migrate]
+      batch:
+        description: 'Generation request ID. Reuse to resume, leave blank for a fresh run.'
+        type: string
+      limit:
+        description: 'Proposal slots, not a publication quota'
+        type: number
+        default: 12
+      retry:
+        description: 'Also retry inconclusive candidates'
+        type: boolean
+        default: false
+      keep_work:
+        description: 'Keep intermediate diagrams for re-extraction after verification'
+        type: boolean
+        default: false
+      from_verified:
+        description: 'Extract from previously verified PVs (extract only)'
+        type: boolean
+        default: false
 permissions:
   contents: write
-  pages: write
 concurrency:
-  group: generate-original-tsume
+  group: longmate-state-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  generate:
+  pipeline:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 60
+    outputs:
+      release: ${{ steps.save.outputs.release }}
+      sha: ${{ steps.save.outputs.sha }}
+    env:
+      STAGE: ${{ inputs.stage || 'trial' }}
+      BATCH: ${{ inputs.batch || github.run_id }}
+      LIMIT: ${{ inputs.limit || 12 }}
+      RETRY: ${{ inputs.retry }}
+      KEEP: ${{ inputs.keep_work }}
+      FROM_VERIFIED: ${{ inputs.from_verified }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-      - id: goal
-        run: |
-          total=$(if test -f data/longmate/manifest.json; then jq .total data/longmate/manifest.json; else echo 0; fi)
-          echo "before=$total" >> "$GITHUB_OUTPUT"
-          echo "Previously published: $total/10000"
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Import previous verification evidence once
+        if: env.STAGE == 'trial' || env.STAGE == 'migrate'
+        run: python -S longmate/run.py migrate
       - uses: actions/checkout@v4
-        if: steps.goal.outputs.before != '10000'
+        if: contains(fromJSON('["generate","all","trial"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
         with:
           repository: hnakada123/ShogiBoardQ
           ref: 9403424c70576de5825015c793e708552f4147cc
           sparse-checkout: data/tsumeshogi
           path: upstream
           persist-credentials: false
+      - name: Install diagram editing library only for diagram operations
+        if: contains(fromJSON('["generate","extract","all","trial"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
+        run: python -m pip install python-shogi==1.2.2
       - uses: actions/checkout@v4
-        if: steps.goal.outputs.before != '10000'
+        if: contains(fromJSON('["generate","verify","all","trial"]'), env.STAGE)
         with:
           repository: hnakada123/Shidare
           ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
           path: shidare
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        if: steps.goal.outputs.before != '10000'
-        with:
-          python-version: '3.12'
-      - name: Build only Shidare move generation and mate solver
-        if: steps.goal.outputs.before != '10000'
+      - name: Build requested Shidare adapter
+        if: contains(fromJSON('["generate","verify","all","trial"]'), env.STAGE)
         run: |
-          python -m pip install python-shogi==1.2.2
-          bash longmate/build.sh shidare
-          python longmate/test_proof.py
-      - name: Generate fresh diagrams, prove and checkpoint directly to main
-        if: steps.goal.outputs.before != '10000'
+          target="$STAGE"
+          if [ "$target" = trial ]; then target=all; fi
+          bash longmate/build.sh shidare "$target"
+          if [ -f check ]; then python longmate/test_proof.py; fi
+      - name: Integration test in isolated storage
+        if: env.STAGE == 'trial'
+        run: python longmate/test_pipeline.py upstream
+      - name: 1 · Generate only
+        if: contains(fromJSON('["generate","all","trial"]'), env.STAGE)
+        run: python longmate/run.py generate --batch "$BATCH" --limit "$LIMIT"
+      - name: 2 · Extract without searching
+        if: contains(fromJSON('["extract","all","trial"]'), env.STAGE)
+        run: |
+          args=()
+          if [ "$STAGE" = extract ]; then
+            args+=(--reextract)
+            if [ "$FROM_VERIFIED" = true ]; then args+=(--from-verified); fi
+          else
+            args+=(--batch "$BATCH")
+          fi
+          python longmate/run.py extract "${args[@]}"
+      - name: 3 · Check pending candidates
+        if: contains(fromJSON('["verify","all","trial"]'), env.STAGE)
+        run: |
+          args=()
+          if [ "$RETRY" = true ]; then args+=(--retry); fi
+          if [ "$KEEP" = true ]; then args+=(--keep-work); fi
+          python longmate/run.py verify "${args[@]}"
+      - name: Compact finished work only
+        if: env.STAGE == 'compact'
+        run: python -S longmate/run.py compact
+      - name: 4 · Score with no solver
+        if: contains(fromJSON('["score","all","trial"]'), env.STAGE)
+        run: |
+          if [ "$STAGE" = trial ]; then mv check "$RUNNER_TEMP/"; mv material "$RUNNER_TEMP/"; fi
+          args=()
+          if [ "$STAGE" = score ] || [ "$STAGE" = trial ]; then args+=(--rescore); fi
+          python -S longmate/run.py score "${args[@]}"
+      - name: Check old rows and independent settings
+        if: env.STAGE == 'trial'
+        run: python -S longmate/test_pipeline.py evidence
+      - name: 5 · Build game data only and audit legal playback
+        if: contains(fromJSON('["publish","all","trial"]'), env.STAGE)
+        run: |
+          python -S longmate/run.py publish
+          node tests/audit-long.cjs
+      - name: Commit compressed state and completed publication
+        id: save
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          python -u longmate/run.py --upstream upstream --jobs 4 --push
-          test "$(jq .total data/longmate/manifest.json)" -gt "${{ steps.goal.outputs.before }}"
-          cat data/longmate/report.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Confirm public count and request a branch build if stale
-        if: always() && hashFiles('data/longmate/manifest.json') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          total=$(jq .total data/longmate/manifest.json)
-          for i in {1..24}; do
-            if curl -fsSL "https://yuta-ara.github.io/tsume-shogi/data/longmate/manifest.json?run=$GITHUB_RUN_ID-$i" | jq -e ".total >= $total"; then exit 0; fi
-            if [ "$i" = 4 ]; then gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo 'Waiting for branch deployment'; fi
-            sleep 10
-          done
-          exit 1
+          git add -A -- .longmate/v2 data/longmate
+          if ! git diff --cached --quiet; then
+            if ! git diff --cached --quiet -- data/longmate/manifest.json; then
+              echo "release=true" >> "$GITHUB_OUTPUT"
+            fi
+            git commit -m "Long mates $STAGE · $GITHUB_RUN_ID"
+            git push origin "HEAD:$GITHUB_REF"
+          fi
+          jq '.counts' .longmate/v2/index.json >> "$GITHUB_STEP_SUMMARY"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  delivery:
+    if: github.ref == 'refs/heads/main' && needs.pipeline.outputs.release == 'true'
+    needs: pipeline
+    permissions:
+      contents: read
+      pages: write
+      actions: write
+    uses: ./.github/workflows/pages-longmate-cleanup.yml
+    with:
+      revision: ${{ needs.pipeline.outputs.sha }}
