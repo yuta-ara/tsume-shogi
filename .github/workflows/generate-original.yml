@@ -1,87 +1,72 @@
-name: Generate long tsume with upstream ShogiBoardQ
+name: Generate and publish verified long mates
 on:
   push:
     branches: [main]
-    paths: ['library_long.py', '.github/workflows/generate-original.yml']
+    paths: ['longmate/**', '.github/workflows/generate-original.yml']
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
 concurrency:
   group: generate-original-tsume
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
-  generate-check:
+  generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      QT_QPA_PLATFORM: offscreen
-      UPSTREAM: ${{ github.workspace }}/../ShogiBoardQ
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - id: goal
+        run: |
+          total=$(if test -f data/longmate/manifest.json; then jq .total data/longmate/manifest.json; else echo 0; fi)
+          echo "before=$total" >> "$GITHUB_OUTPUT"
+          echo "Previously published: $total/10000"
+      - uses: actions/checkout@v4
+        if: steps.goal.outputs.before != '10000'
+        with:
+          repository: hnakada123/ShogiBoardQ
+          ref: 9403424c70576de5825015c793e708552f4147cc
+          sparse-checkout: data/tsumeshogi
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.goal.outputs.before != '10000'
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
       - uses: actions/setup-python@v5
+        if: steps.goal.outputs.before != '10000'
         with:
           python-version: '3.12'
-      - name: Check target and install independent verification libraries
-        id: target
+      - name: Build only Shidare move generation and mate solver
+        if: steps.goal.outputs.before != '10000'
         run: |
-          python -m venv "$RUNNER_TEMP/tsume-venv"
-          "$RUNNER_TEMP/tsume-venv/bin/python" -m pip install cshogi==1.2.0 python-shogi==1.1.1
-          python - <<'PY'
-          import json,os
-          from pathlib import Path
-          p=Path('data/generated-python-qualified/manifest.json')
-          done=p.exists() and json.loads(p.read_text())['total']>=10000
-          with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('done='+str(done).lower()+'\n')
-          PY
-      - name: Fetch pinned upstream and submodules
-        if: steps.target.outputs.done != 'true'
-        run: |
-          mkdir -p "$UPSTREAM"
-          git -C "$UPSTREAM" init
-          git -C "$UPSTREAM" fetch --depth 1 https://github.com/hnakada123/ShogiBoardQ.git 9403424c70576de5825015c793e708552f4147cc
-          git -C "$UPSTREAM" checkout --detach FETCH_HEAD
-          git -C "$UPSTREAM" submodule update --init --recursive --depth 1
-          "$RUNNER_TEMP/tsume-venv/bin/python" -m py_compile library_long.py generate_pipeline.py generate_tsume.py
-          "$RUNNER_TEMP/tsume-venv/bin/python" library_long.py seeds --upstream "$UPSTREAM"
-      - name: Install upstream Qt toolchain
-        if: steps.target.outputs.done != 'true'
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
-        with:
-          version: '6.8.3'
-          modules: 'qtmultimedia'
-      - name: Build existing generator CLI
-        if: steps.target.outputs.done != 'true'
-        run: |
-          cmake -S "$UPSTREAM" -B "$UPSTREAM/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_P2P_PLAY=OFF -DBUILD_TESTING=OFF
-          cmake --build "$UPSTREAM/build" --target shogiboardq-cli --parallel 2
-          "$UPSTREAM/build/shogiboardq-cli" --help
-          "$UPSTREAM/build/shogiboardq-cli" list-engines
-          "$RUNNER_TEMP/tsume-venv/bin/python" -c 'import cshogi, shogi; print("Python verification imports OK")'
-      - name: Run upstream long mate generator
-        id: grow
-        continue-on-error: true
-        if: steps.target.outputs.done != 'true'
-        run: |
-          "$RUNNER_TEMP/tsume-venv/bin/python" library_long.py grow --upstream "$UPSTREAM" --cli "$UPSTREAM/build/shogiboardq-cli"
-      - name: Independently validate new candidates
-        if: steps.target.outputs.done != 'true'
-        run: |
-          "$RUNNER_TEMP/tsume-venv/bin/python" library_long.py validate --upstream "$UPSTREAM" --seed "$GITHUB_RUN_ID"
-      - name: Commit only independently verified puzzles and report
-        if: steps.target.outputs.done != 'true'
+          python -m pip install python-shogi==1.2.2
+          bash longmate/build.sh shidare
+          python longmate/test_proof.py
+      - name: Generate fresh diagrams, prove and checkpoint directly to main
+        if: steps.goal.outputs.before != '10000'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A data/generated-python-qualified
-          if ! git diff --cached --quiet; then
-            git commit -m 'Save independently checked library-generated long tsume'
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
-      - name: Report upstream generation errors without discarding verified output
-        if: steps.grow.outcome == 'failure'
-        run: exit 1
+          python -u longmate/run.py --upstream upstream --jobs 4 --push
+          test "$(jq .total data/longmate/manifest.json)" -gt "${{ steps.goal.outputs.before }}"
+          cat data/longmate/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Confirm public count and request a branch build if stale
+        if: always() && hashFiles('data/longmate/manifest.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          total=$(jq .total data/longmate/manifest.json)
+          for i in {1..24}; do
+            if curl -fsSL "https://yuta-ara.github.io/tsume-shogi/data/longmate/manifest.json?run=$GITHUB_RUN_ID-$i" | jq -e ".total >= $total"; then exit 0; fi
+            if [ "$i" = 4 ]; then gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo 'Waiting for branch deployment'; fi
+            sleep 10
+          done
+          exit 1
