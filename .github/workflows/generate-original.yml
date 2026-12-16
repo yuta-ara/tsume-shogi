@@ -61,7 +61,7 @@ jobs:
           BUDGET: ${{ inputs.budget || '100000' }}
         run: |
           python -m py_compile generate_pipeline.py
-          python -c 'import cshogi; d=cshogi.DfPn(15,1000); assert hasattr(cshogi.Board(),"check_moves"); print("Native df-pn available",d.result)'
+          python -c 'import cshogi; d=cshogi.DfPn(15,1000); assert hasattr(cshogi.Board(),"check_moves"); assert isinstance(d.search(cshogi.Board()),bool); print("Native df-pn search available")'
           read -r -a lengths <<< "$PLIES"
           # Use at most two processes on the runner, each with separate intermediate files.
           left=(); right=(); for i in "${!lengths[@]}"; do if ((i%2==0)); then left+=("${lengths[i]}"); else right+=("${lengths[i]}"); fi; done

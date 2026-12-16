@@ -194,9 +194,9 @@ def generate(a):
     print("TARGET",TARGET,"already",len(previous),"seed_positions",len(seeds),flush=True)
     report={}
     # Native C++ df-pn is a candidate filter, never the sole acceptance proof.
-    dfpn=cshogi.DfPn(99, min(a.budget, 100000))
     with a.raw.open("w") as f:
         for length in a.plies:
+            dfpn=cshogi.DfPn(length+2, min(a.budget, 100000))
             end=time.monotonic()+a.seconds
             count=attempts=0
             rejects=Counter()
@@ -209,8 +209,6 @@ def generate(a):
                     board=position(cells,hand)
                     if board is None or len(list(board.check_moves))<3:
                         rejects["invalid_or_few_checks"]+=1;continue
-                    dfpn.set_max_depth(length+2)
-                    dfpn.set_draw_ply(board.move_number+length)
                     if not dfpn.search(board):
                         rejects["native_no_mate_or_unknown"]+=1;continue
                     rejects["native_mate"]+=1
