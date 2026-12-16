@@ -80,7 +80,7 @@ jobs:
             assert.equal(await page.locator('[data-sort="random"]').getAttribute('aria-pressed'),'true');
             await page.locator('[data-sort="power"]').click();
             await page.waitForFunction(()=>!loading&&!!problem);
-            assert(await page.evaluate(()=>pool.every((p,i)=>!i||(pool[i-1].difficulty_score??pool[i-1].solver_nodes_proof??pool[i-1].solver_nodes??-1)>=(p.difficulty_score??p.solver_nodes_proof??p.solver_nodes??-1))));
+            assert(await page.evaluate(()=>pool.every((p,i)=>!i||(pool[i-1].solver_nodes_proof??pool[i-1].solver_nodes??-1)>=(p.solver_nodes_proof??p.solver_nodes??-1))));
             await page.locator('[data-sort="interest"]').click();
             await page.waitForFunction(()=>!loading&&!!problem);
             assert(await page.evaluate(()=>pool.every((p,i)=>!i||(pool[i-1].interest_score??-1)>=(p.interest_score??-1))));
