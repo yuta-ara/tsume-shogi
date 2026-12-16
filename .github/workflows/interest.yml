@@ -1,0 +1,61 @@
+name: Score and select tsume
+on:
+  push:
+    branches: [interest-lab]
+    paths: ['interest/**', '.github/workflows/interest.yml']
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        default: score
+        options: [light, deep, score, select, all]
+permissions:
+  contents: write
+concurrency:
+  group: interest-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      STAGE: ${{ inputs.stage || 'cache' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        if: contains(fromJSON('["light","deep","cache","all"]'),env.STAGE)
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - name: Compile observer
+        if: contains(fromJSON('["light","deep","cache","all"]'),env.STAGE)
+        run: bash interest/build.sh shidare
+      - name: Save progress in Git
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cat > "$RUNNER_TEMP/save" <<'SH'
+          set -eu
+          git add -A -- "$@"
+          if ! git diff --cached --quiet; then
+            git commit -qm "Interest $STAGE · $GITHUB_RUN_ID"
+            git push origin "HEAD:$GITHUB_REF"
+          fi
+          SH
+      - name: Replay
+        if: contains(fromJSON('["light","cache","all"]'),env.STAGE)
+        run: |
+          python interest/extract.py light
+          bash "$RUNNER_TEMP/save" .interest/light
+      - name: Optional DFPN
+        if: contains(fromJSON('["deep","cache","all"]'),env.STAGE)
+        run: |
+          python interest/extract.py deep
+          bash "$RUNNER_TEMP/save" .interest/deep
