@@ -1,6 +1,6 @@
 {
   "n": 86756,
-  "keep": 5642,
+  "keep": 5779,
   "mean": 49.79,
   "min": 0.42,
   "max": 95.29,
@@ -135,7 +135,7 @@
     },
     "35": {
       "n": 1475,
-      "keep": 0,
+      "keep": 50,
       "mean": 49.18,
       "min": 7.25,
       "max": 87.29,
@@ -143,7 +143,7 @@
     },
     "37": {
       "n": 1464,
-      "keep": 0,
+      "keep": 34,
       "mean": 48.44,
       "min": 8.14,
       "max": 83.3,
@@ -151,7 +151,7 @@
     },
     "39": {
       "n": 1228,
-      "keep": 0,
+      "keep": 22,
       "mean": 47.91,
       "min": 8.76,
       "max": 77.86,
@@ -159,7 +159,7 @@
     },
     "41": {
       "n": 1134,
-      "keep": 0,
+      "keep": 12,
       "mean": 48.95,
       "min": 7.9,
       "max": 76.88,
@@ -167,7 +167,7 @@
     },
     "43": {
       "n": 956,
-      "keep": 0,
+      "keep": 4,
       "mean": 47.75,
       "min": 9.39,
       "max": 80.48,
@@ -175,7 +175,7 @@
     },
     "45": {
       "n": 1163,
-      "keep": 0,
+      "keep": 7,
       "mean": 46.23,
       "min": 8.19,
       "max": 75.54,
@@ -183,7 +183,7 @@
     },
     "47": {
       "n": 1246,
-      "keep": 0,
+      "keep": 1,
       "mean": 49.69,
       "min": 14.03,
       "max": 76.01,
@@ -191,7 +191,7 @@
     },
     "49": {
       "n": 1212,
-      "keep": 0,
+      "keep": 3,
       "mean": 50.87,
       "min": 9.95,
       "max": 78.77,
@@ -199,7 +199,7 @@
     },
     "51": {
       "n": 1336,
-      "keep": 0,
+      "keep": 3,
       "mean": 50.02,
       "min": 12.8,
       "max": 78.1,
@@ -223,7 +223,7 @@
     },
     "57": {
       "n": 707,
-      "keep": 0,
+      "keep": 1,
       "mean": 47.7,
       "min": 12.64,
       "max": 76.32,
@@ -1389,11 +1389,13 @@
     "eligible_before_score": 44413,
     "excluded_initial_board": 42343,
     "excluded_initial_board_above_threshold": 1342,
-    "qualified_all": 5642,
+    "score_exempt_minimum_plies": 35,
+    "qualified_score_exempt": 137,
+    "qualified_all": 5779,
     "minimum_long_plies": 7,
-    "qualified_long": 2793,
+    "qualified_long": 2930,
     "target_long": 10000,
-    "remaining": 7207,
+    "remaining": 7070,
     "complete": false
   },
   "version": "2.1-7ad9e886e464",
