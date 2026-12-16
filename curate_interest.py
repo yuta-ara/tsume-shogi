@@ -44,9 +44,12 @@ def quality_reason(r):
     if turn!="b" or cells.count("k")!=1 or "K" in cells: return "invalid_initial_kings"
     k=cells.index("k")
     region=os.environ.get("TSUME_KING_REGION","right")
-    if region not in {"right","left-center"}: raise RuntimeError("invalid TSUME_KING_REGION")
-    if k//9>=3 or (k%9<6 if region=="right" else k%9>=6):
-        return "king_outside_1a_3c" if region=="right" else "king_outside_4a_9c"
+    if region=="middle-ranks":
+        if not 3<=k//9<6: return "king_outside_1d_9f"
+    elif region in {"right","left-center"}:
+        if k//9>=3 or (k%9<6 if region=="right" else k%9>=6):
+            return "king_outside_1a_3c" if region=="right" else "king_outside_4a_9c"
+    else: raise RuntimeError("invalid TSUME_KING_REGION")
     if any(p.startswith("+") and p[-1].upper() not in "RB" for p in cells): return "initial_promoted_piece"
     return None
 
@@ -213,7 +216,7 @@ def main():
         experts={n:[r for r in final if r["plies"]==n and r["expert"]] for n in PLIES}
         expert_rows=[r for n in PLIES for r in experts[n]]
         if final:clean_split(final,a.output)
-        if expert_rows:clean_split(expert_rows,a.output/"expert")
+        if expert_rows and os.environ.get("TSUME_NO_EX_COPY")!="1":clean_split(expert_rows,a.output/"expert")
         existing={r["id"]:r for r in final+expert_rows}
         progress["done"]=sorted(done);progress["quality_rejected"]=dict(rejects)
         emit(cp,progress)
