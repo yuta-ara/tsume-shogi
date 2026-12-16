@@ -8,7 +8,7 @@ on:
       stage:
         type: choice
         default: score
-        options: [light, deep, score, select, all]
+        options: [light, deep, analyze, score, select, all]
 permissions:
   contents: write
 concurrency:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
-      STAGE: ${{ inputs.stage || 'cache' }}
+      STAGE: ${{ inputs.stage || 'evaluate' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,3 +59,14 @@ jobs:
         run: |
           python interest/extract.py deep
           bash "$RUNNER_TEMP/save" .interest/deep
+      - name: Analyze, rank or select
+        if: contains(fromJSON('["evaluate","analyze","score","select","all"]'),env.STAGE)
+        run: |
+          stage=$STAGE
+          if [ "$stage" = evaluate ]; then stage=all; fi
+          python interest/run.py "$stage"
+          if [ "$stage" = all ] || [ "$stage" = select ]; then
+            bash "$RUNNER_TEMP/save" .interest data/selected
+          else
+            bash "$RUNNER_TEMP/save" .interest
+          fi
