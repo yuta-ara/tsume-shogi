@@ -2,6 +2,12 @@
 
 [スマホで遊ぶ](https://yuta-ara.github.io/tsume-shogi/) ・ [長手数の実行記録](data/longmate/report.json) ・ [生成と公開](https://github.com/yuta-ara/tsume-shogi/actions/workflows/generate-original.yml)
 
+## Ver.1.21 の出題
+
+[評価方式と実行手順](interest/README.md) ・ [採点と選別](https://github.com/yuta-ara/tsume-shogi/actions/workflows/interest.yml) ・ [手順の比較と評価](https://yuta-ara.github.io/tsume-shogi/review.html) ・ [旧問題集](https://yuta-ara.github.io/tsume-shogi/?legacy=1)
+
+初回の独立採点で52,502問から60点以上の20,921問を選出。うち15〜61手は2,866問。[公開集計](data/selected/report.json) と [ゲーム用一覧](data/selected/manifest.json) は選別時に更新する。以下の longmate の採点・公開は従来の別カタログ用。新たな検証合格作は独立採点の all で通常出題に反映する。
+
 ## 15〜61手の新規問題
 
 従来の `data/interest-v4` と `data/generated-python-qualified` を保持し、長手数の公開用データは `data/longmate` に置く。初回の10,000問は検証情報と採点項目を再利用して移行した。手数・セットを選んで、セット内を面白さ、戦闘力、ランダムで並べ替えられる。
@@ -66,7 +72,7 @@ Shidareの `solve_line` が返すのは1本の手順。生成時にその途中�
 - `material` は `sfen,target,source,batch,cap,ms,status,nodes,lines` などを保持する。`generated` は生成結果、`donors` は種のIDのみの索引。
 - `candidate` は `sfen,plies,source,origin,path`、`links` は問題IDから抽出元ID・手順番号・経過手数への対応。`extracted` は処理済み条件。
 - `verified` は `id,sfen,plies,pv,verification,solver_nodes,engine,source` と新規問題の由来。`verdict` は新たな試行ごとの最終判定、理由、試行回数、ノード数、所要マイクロ秒。旧合格問題の検証状態は `verified` にある。`retry` は保留分の復元情報。
-- `metrics` は採点前の数値、`scores` は `version,points,total`。ゲームは `data/longmate/manifest.json` が指すファイルのみを読み込む。旧ファイルを数え直しても公開件数とは一致しない。
+- `metrics` は採点前の数値、`scores` は `version,points,total`。旧問題集の長手数部分は `data/longmate/manifest.json` が指すファイルのみを読み込む。旧ファイルを数え直しても公開件数とは一致しない。
 - `run.py` は実行順とロック、`store.py` は分割保存、`native.py` は並列実行の担当。各工程の入口はコマンドと同名のPythonファイル。生成は `seeds.py` と `material.cpp`、検証は `check.cpp`、特徴量の計測は `features.cjs` を使用する。
 
 ### ローカルでの実行例
