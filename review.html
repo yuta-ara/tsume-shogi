@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>詰将棋の比較検討</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#fcfaf5;color:#282619;margin:0 auto;max-width:580px;padding:14px}
+h1{font-size:1.2rem;margin:0}header,nav,.buttons{display:flex;align-items:center;justify-content:space-between;gap:5px}
+a{color:#00645b}button,select{font:inherit;border:1px solid #b8b8a9;background:white;color:inherit;border-radius:9px;min-height:44px;padding:6px 9px}
+button{flex:1}button:disabled{color:#999}button[aria-pressed=true],#next{background:#086859;color:white}
+#board{display:grid;grid-template-columns:repeat(9,1fr);background:#ffdfa0;border:1px solid #654717;max-width:380px;margin:auto}
+#board span{border:.5px solid #917344;aspect-ratio:1;display:grid;place-items:center;font:bold clamp(18px,6vw,29px) serif}
+.w{transform:rotate(180deg)}.last{background:#ffac58}.red{color:#ae2820}
+p{margin:.5rem 0;font-size:.9rem}#hand{font-weight:600}#why{line-height:1.65;background:white;padding:10px;border-radius:12px}
+#step{text-align:center;font-variant-numeric:tabular-nums}details{margin:12px 0}summary{cursor:pointer;color:#00645b;padding:8px 0}
+#rating{margin:6px 0}#error{color:#ad1c00}select{max-width:44%}label{font-size:14px}
+</style>
+<header><h1>詰将棋の比較検討</h1><a href="./">ゲームに戻る</a></header>
+<p>主手順を見て面白さを5段階で評価できます。評価はこの端末に保存されます。</p>
+<nav><select id="length" aria-label="手数"><option value="0">全手数</option></select>
+<button id="prev">前の問題</button><button id="next">次の問題</button></nav>
+<p id="info"></p><div id="board"></div><p id="hand"></p>
+<div class="buttons"><button id="start">初形</button><button id="back">一手戻る</button><button id="forward">一手進む</button><button id="end">詰上り</button></div>
+<p id="step"></p>
+<p>面白さ　1 退屈 〜 5 また解きたい</p><div id="rating" class="buttons"></div>
+<details id="scores"><summary>採点と根拠を見る</summary><div id="why"></div></details>
+<button id="download">自分の評価をCSV保存</button>　<a href="data/selected/report.json">全体の集計</a>
+<p id="error"></p>
+<script src="tsume-engine.js"></script>
+<script>
+const el=id=>document.getElementById(id), E=TsumeEngine;
+const names={P:'歩',L:'香',N:'桂',S:'銀',G:'金',B:'角',R:'飛',K:'玉','+P':'と','+L':'杏','+N':'圭','+S':'全','+B':'馬','+R':'龍'};
+const labels=['捨て駒','連続捨て駒','大駒捨て','合駒','合駒再利用','不成','限定打','限定移動','開き王手','両王手','誘導','再利用','王手駒交代','複合','封鎖','意外な最終手'];
+let all=[],rows=[],i=0,j=0,ratings={};
+const key='interest-review-v2';
+function draw(){
+  const r=rows[i];if(!r)return;
+  const p=r.pv.slice(0,j).reduce(E.apply,E.parse(r.sfen));
+  const last=j?E.idx(r.pv[j-1].slice(2,4)):-1;
+  el('board').replaceChildren(...p.b.map((q,k)=>{
+    const s=document.createElement('span');
+    s.className=[q===q.toUpperCase()?'':'w',q.startsWith('+')?'red':'',last===k?'last':''].join(' ');
+    s.textContent=names[q.toUpperCase()]||'';return s;
+  }));
+  const held=Object.entries(p.h).filter(([k])=>k.toUpperCase()===k);
+  el('hand').textContent='攻方持駒　'+(held.map(([k,v])=>names[k]+(v>1?v:'')).join(' ')||'なし');
+  el('step').textContent=j+' / '+r.plies+'手　'+(r.pv[j-1]||'初形');
+  el('info').textContent=(i+1)+' / '+rows.length+'問　'+r.plies+'手詰　'+r.id.slice(0,10);
+  el('start').disabled=el('back').disabled=!j;
+  el('end').disabled=el('forward').disabled=j===r.plies;
+  const text=[r.score+'点　'+(r.score>=60?'選出':'対象外')+'　全体 '+r.rank+'位',
+    '実質 '+r.effective+' / '+r.metrics.M04.N+'攻撃手　反復 '+Math.round(100*r.repeat)+'%　最長単調区間 '+r.mono+'攻撃手',
+    ...Object.entries(r.axes).map(([k,v],n)=>['手筋','多様性','思考量','収束','単調性','自明さ'][n]+' '+v.toFixed(2)+'　素点への寄与 '+r.points[k].toFixed(2)),
+    '手筋の発生手数（近似を含む）',
+    ...Object.entries(r.positions).filter(([,a])=>a.length).map(([k,a])=>labels[Number(k.slice(1))-1]+'　'+a.join('・')),
+    '紛れの探索上限 '+(r.search.budget||0)+'回　別応手の探索上限 '+(r.defenses.budget||0)+'局面',
+    '総合点は手数別の分布で補正。識別子 '+r.id.slice(0,16)];
+  el('why').replaceChildren(...text.map(v=>{const t=document.createElement('p');t.textContent=v;return t}));
+  for(const b of el('rating').children)b.setAttribute('aria-pressed',String(+b.value===ratings[r.id]));
+}
+function go(k){i=(k+rows.length)%rows.length;j=0;el('scores').open=false;draw()}
+async function init(){
+  const response=await fetch('data/selected/review.json',{cache:'no-cache'});
+  if(!response.ok)throw Error(response.status);
+  all=await response.json();
+  all.sort((a,b)=>a.plies-b.plies||a.id.localeCompare(b.id));
+  try{ratings=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+  for(const n of new Set(all.map(r=>r.plies)))el('length').add(new Option(n+'手詰',n));
+  el('length').onchange=()=>{rows=all.filter(r=>!+el('length').value||r.plies===+el('length').value);go(0)};
+  el('prev').onclick=()=>go(i-1);el('next').onclick=()=>go(i+1);
+  for(const [id,to] of Object.entries({start:()=>0,end:()=>rows[i].plies,back:()=>j-1,forward:()=>j+1})){
+    el(id).onclick=()=>{j=to();draw()};
+  }
+  for(let n=1;n<=5;n++){
+    const b=document.createElement('button');b.textContent=n;b.value=n;
+    b.onclick=()=>{
+      const id=rows[i].id;
+      if(ratings[id]===n)delete ratings[id];else ratings[id]=n;
+      try{localStorage.setItem(key,JSON.stringify(ratings))}catch{el('error').textContent='端末への保存に失敗しました。CSVで保存してください。'}
+      draw();
+    };
+    el('rating').append(b);
+  }
+  el('download').onclick=()=>{
+    const csv=['id,rating',...all.filter(r=>ratings[r.id]).map(r=>r.id+','+ratings[r.id])].join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='ratings.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  };
+  el('length').onchange();
+}
+init().catch(e=>el('error').textContent='読込エラー '+e.message);
+</script>
+</html>

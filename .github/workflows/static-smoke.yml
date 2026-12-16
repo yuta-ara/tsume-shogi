@@ -58,6 +58,7 @@ jobs:
           node --check tsume-worker.js
           node tests/engine.cjs
           node tests/audit-long.cjs
+          node interest/audit.cjs
       - name: Browser test
         run: |
           npm install --no-save playwright
@@ -179,6 +180,20 @@ jobs:
             }
             assert(await page.evaluate(n=>played===n && ended && solved===1,longest));
             console.log('PASS:',longest,'plies including all automatic replies, hint and solution');
+            await page.goto('http://localhost:8000/?legacy=1');
+            await page.waitForFunction(()=>!loading && !!problem);
+            assert(await page.evaluate(()=>manifest.total>=52502));
+            await page.goto('http://localhost:8000/review.html');
+            await page.waitForFunction(()=>document.querySelectorAll('#board span').length===81);
+            await page.selectOption('#length','15');
+            await page.click('#end');
+            assert.match(await page.locator('#step').textContent(),/15 \/ 15/);
+            await page.click('#rating button:nth-child(4)');
+            assert.equal(await page.locator('#rating button:nth-child(4)').getAttribute('aria-pressed'),'true');
+            await page.click('summary');
+            assert.match(await page.locator('#why').textContent(),/実質/);
+            await page.click('#next');
+            assert.equal(await page.locator('#scores').getAttribute('open'),null);
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
