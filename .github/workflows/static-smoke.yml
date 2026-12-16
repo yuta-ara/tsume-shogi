@@ -23,7 +23,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('data/interest-v3'),Path('data/interest-v3/expert'),Path('data/interest-v4'),Path('data/interest-v4/expert'),Path('/tmp/packed')]:
+          for root in [Path('data/prototype'),Path('data/v6'),Path('data/standard'),Path('data/expert'),Path('data/interest-v2'),Path('data/interest-v2/expert'),Path('data/interest-v3'),Path('data/interest-v3/expert'),Path('data/interest-v4'),Path('data/interest-v4/expert'),Path('data/interest-v4-left'),Path('data/interest-v4-left/expert'),Path('/tmp/packed')]:
               if not root.exists(): continue
               m=json.loads((root/'manifest.json').read_text())
               ids=set()
@@ -74,12 +74,18 @@ jobs:
             await page.locator('#start').click();
             assert.equal(await page.locator('#lobby').isVisible(),false);
             assert.equal(await page.locator('#board button').count(),81);
-            assert(await page.getByRole('tab').count()>=1);
-            if(!(await page.locator('#mate-select option[value="3"]').count())){
-              await page.locator('#class-tabs button[data-base="./data/interest-v3"]').click();
-              await page.waitForFunction(()=>!loading);
-            }
-            await page.selectOption('#sort-select','default');
+            assert.equal(await page.locator('.picker select').count(),2);
+            assert.equal(await page.locator('.sort-row button').count(),3);
+            assert.equal(await page.locator('#class-tabs').count(),0);
+            assert.equal(await page.locator('[data-sort="random"]').getAttribute('aria-pressed'),'true');
+            await page.locator('[data-sort="power"]').click();
+            await page.waitForFunction(()=>!loading&&!!problem);
+            assert(await page.evaluate(()=>pool.every((p,i)=>!i||(pool[i-1].difficulty_score??pool[i-1].solver_nodes_proof??pool[i-1].solver_nodes??-1)>=(p.difficulty_score??p.solver_nodes_proof??p.solver_nodes??-1))));
+            await page.locator('[data-sort="interest"]').click();
+            await page.waitForFunction(()=>!loading&&!!problem);
+            assert(await page.evaluate(()=>pool.every((p,i)=>!i||(pool[i-1].interest_score??-1)>=(p.interest_score??-1))));
+            await page.locator('[data-sort="random"]').click();
+            await page.waitForFunction(()=>!loading&&!!problem);
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
             await page.click('#answer');
