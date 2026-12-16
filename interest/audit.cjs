@@ -25,6 +25,7 @@ for(const g of m.groups){
       assert.equal(r.verification.status,'verified');
       assert.equal(r.plies,g.plies);
       assert.equal(r.pv.length,r.plies);
+      if(report.selection) assert(!/\+[PLNS]/i.test(r.sfen.split(' ')[0]),r.id+' forbidden initial promotion');
       assert(r.interest_score>=m.threshold && r.interest_score<=previous && r.interest_score<=100);
       previous=r.interest_score;
       let p=E.parse(r.sfen);
@@ -47,5 +48,6 @@ for(const g of m.groups){
 }
 assert.equal(m.total,ids.size);
 assert(m.total>0);
-for(const r of get('review.json'))assert.equal(ids.has(r.id),r.score>=m.threshold);
+for(const r of get('review.json'))assert.equal(ids.has(r.id),r.score>=m.threshold && (!report.selection || !/\+[PLNS]/i.test(r.sfen.split(' ')[0])));
+if(report.selection){assert.equal(report.selection.qualified_all,m.total);assert.equal(report.selection.qualified_long,m.groups.filter(g=>g.plies>=report.selection.minimum_long_plies).reduce((s,g)=>s+g.count,0));}
 console.log({selected:ids.size,moves,threshold:m.threshold});

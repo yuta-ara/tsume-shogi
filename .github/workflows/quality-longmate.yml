@@ -1,0 +1,121 @@
+name: Quality longmate · 75+ until 10000
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/quality-longmate.yml']
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Proposal slots per bounded run
+        type: number
+        default: 1024
+permissions:
+  contents: write
+concurrency:
+  group: longmate-state-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    outputs:
+      release: ${{ steps.save.outputs.release }}
+      sha: ${{ steps.save.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test selection and count already scored eligible puzzles
+        id: baseline
+        run: |
+          python interest/selection.py
+          python interest/tests.py
+          # Only use an existing score snapshot if it matches the current sources.
+          if python interest/run.py select; then
+            jq '.selection' .interest/evaluation.json
+            echo "complete=$(jq -r '.selection.complete' .interest/evaluation.json)" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.baseline.outputs.complete != 'true'
+        with:
+          repository: hnakada123/ShogiBoardQ
+          ref: 9403424c70576de5825015c793e708552f4147cc
+          sparse-checkout: data/tsumeshogi
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.baseline.outputs.complete != 'true'
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - name: Build existing engines
+        if: steps.baseline.outputs.complete != 'true'
+        run: |
+          python -m pip install python-shogi==1.2.2
+          bash longmate/build.sh shidare all
+          python longmate/test_proof.py
+          bash interest/build.sh shidare
+      - name: Stages 1–3 · generate, extract and verify
+        if: steps.baseline.outputs.complete != 'true'
+        env:
+          LIMIT: ${{ inputs.limit || 1024 }}
+        run: |
+          python longmate/run.py generate --batch "quality-$GITHUB_RUN_ID" --limit "$LIMIT"
+          python longmate/run.py extract --batch "quality-$GITHUB_RUN_ID" --minimum 11
+          python longmate/run.py verify --keep-work
+          # Maintain the legacy scores independently, but do not publish unfiltered results to the game.
+          python longmate/run.py score
+      - name: Save verified material independently of scoring success
+        if: always() && steps.baseline.outputs.complete != 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- .longmate/v2
+          if ! git diff --cached --quiet; then
+            git commit -m "Longmate quality evidence · $GITHUB_RUN_ID"
+            git push origin HEAD:main
+          fi
+      - name: Stage 4 · incremental Astra scoring
+        if: steps.baseline.outputs.complete != 'true'
+        run: |
+          python interest/extract.py light
+          python interest/extract.py deep
+          python interest/run.py all
+      - name: Stage 5 · audit publication and report progress
+        run: |
+          node interest/audit.cjs
+          jq '.selection' .interest/evaluation.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.threshold == 75 and .selection.threshold == 75' < <(jq '{threshold:.settings.threshold,selection}' .interest/evaluation.json)
+      - name: Save scores and filtered catalog
+        id: save
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- .interest data/selected
+          if ! git diff --cached --quiet; then
+            if ! git diff --cached --quiet -- data/selected; then
+              echo "release=true" >> "$GITHUB_OUTPUT"
+            fi
+            git commit -m "Quality selection 75+ · $GITHUB_RUN_ID"
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  delivery:
+    if: github.ref == 'refs/heads/main' && needs.quality.outputs.release == 'true'
+    needs: quality
+    permissions:
+      contents: read
+      pages: write
+      actions: write
+    uses: ./.github/workflows/interest-delivery.yml
+    with:
+      revision: ${{ needs.quality.outputs.sha }}

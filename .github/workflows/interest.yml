@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: interest-${{ github.ref }}
+  group: longmate-state-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   evaluate:

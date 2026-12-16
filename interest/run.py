@@ -9,6 +9,7 @@ from common import ROOT,GAME,HERE,sources,sha,pack,unpack,dump,write,mirror,flip
 from rating import rate,features
 from rank import rank,summary
 from extract import CODE, CFG
+from selection import eligible_ids, select as select_policy
 
 CODE_FEATURE=sha(b''.join((HERE/f).read_bytes() for f in ('trace.py','measures.py','rating.py')))
 SCORING=sha(b''.join((HERE/f).read_bytes() for f in ('rating.py','rank.py')))
@@ -49,7 +50,7 @@ def read_reviews(path):
     with path.open() as f:return {r['id']:float(r['rating']) for r in csv.DictReader(f) if r['rating']}
 
 
-def export(rows,refs,cfg,version,source_map,summary_data):
+def export(rows,refs,cfg,version,source_map,summary_data,accepted):
     # Deterministic stratified review set, including low scores and matched counterexamples.
     sample={}
     for r in rows:
@@ -63,7 +64,7 @@ def export(rows,refs,cfg,version,source_map,summary_data):
         if r['repeat']>=.35:sample.setdefault(('repeated',r['plies']),r['id'])
         if r['repeat']>=.35 and r['axes']['M']<.25:sample.setdefault(('progress',r['plies']),r['id'])
     chosen=set(sample.values())
-    selected={r['id']:r for r in rows if r['score']>=cfg['threshold']}
+    selected={r['id']:r for r in rows if r['id'] in accepted}
     lookup={r['id']:r for r in rows if r['id'] in chosen}
     games={}
     review=[]
@@ -148,12 +149,16 @@ def main(a):
             files.append([f,sha((ROOT/'ranks'/f).read_bytes())])
         write(ROOT/'ranking.json',dump(dict(version=version,refs=refs,inputs=[sha(p.read_bytes()) for _,p,_ in inputs],files=files)))
     result=summary(rows,cfg,read_reviews(a.labels))
+    eligible, seen=eligible_ids(inputs)
+    if seen!={r['id'] for r in rows}:raise ValueError('selection source/rank mismatch')
+    accepted=select_policy(rows,cfg,eligible,result)
     result.update(version=version,settings=cfg,refs=refs,light_only=a.light_only)
     write(ROOT/'evaluation.json',(json.dumps(result,indent=2)+'\n').encode())
     print('compare',[(k,v['length_rho'],v['same_length_gap'],v['at_ceiling']) for k,v in result['models'].items()])
     print('threshold',cfg['threshold'],'retained',result['keep'],'of',result['n'],'mean',result['mean'])
     if a.stage in ('all','select'):
-        export(rows,refs,cfg,version,inputs,result)
+        export(rows,refs,cfg,version,inputs,result,accepted)
+    print('SELECTION',json.dumps(result['selection']),flush=True)
     print('seconds',round(time.monotonic()-start,2))
 
 
