@@ -115,6 +115,8 @@ def mine(a):
     dumpgz(scoredfile,scored)
     # Fixed order: previously ranked low-score seeds, followed by newly rated external seeds.
     # Process external seeds separately so appending them cannot shift the ranked cursor.
+    epoch=state.get('epoch',0)
+    if state.get('exhausted'):print('seed bank exhausted',flush=True);return
     selected=ranked[state['cursor']:state['cursor']+a.limit]
     state['cursor']+=len(selected)
     minedfile=ROOT/'mined-external.json.gz'
@@ -155,11 +157,12 @@ def mine(a):
             rng=random.Random(int(r['id'][:16],16))
             ids=sorted(local);rng.shuffle(ids)
             # Bounded proposals per source; later batches use different source positions.
-            for k in ids[:a.per_seed]:roots.setdefault(k,local[k])
+            for k in ids[epoch*a.per_seed:(epoch+1)*a.per_seed]:roots.setdefault(k,local[k])
         except ValueError:
             stats['reference_reject']+=1
     stats['sources_mined']+=len(selected)
     stats['branch_roots']+=len(roots)
+    state['epoch_roots']=state.get('epoch_roots',0)+len(roots)
     print('branch roots',len(roots),'from',len(selected),'seeds',flush=True)
     # Solve exact shortest mate on altered nodes, then harvest suffixes and discovered branches.
     keys=sorted(roots)
@@ -199,6 +202,14 @@ def mine(a):
     state['external_scored']=len(scored)
     state['external_low_score']=sum(x<=50 for x in scored.values())
     mined.update(r['id'] for r in ext_selected)
+    if state['cursor']>=len(ranked) and stop>=len(ext) and all(k in mined for k,v in scored.items() if v<=50):
+        if state['epoch_roots']==0:
+            state['exhausted']=True
+        else:
+            state['epoch']=epoch+1
+            state['epoch_roots']=0
+            state['cursor']=0
+            mined.clear()
     dumpgz(minedfile,sorted(mined))
     atomic(statefile,encode(state))
     print('MINING',json.dumps(state),flush=True)

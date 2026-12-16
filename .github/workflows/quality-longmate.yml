@@ -1,18 +1,19 @@
-name: Quality longmate · 75+ until 10000
+name: Quality longmate · continuous 75+ until 10000
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/quality-longmate.yml']
   schedule:
-    - cron: '23 */2 * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       limit:
-        description: Low-score reference seeds per bounded run
+        description: Ranked seeds per batch
         type: number
         default: 256
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: longmate-state-${{ github.ref }}
   cancel-in-progress: false
@@ -21,8 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 105
     outputs:
-      release: ${{ steps.save.outputs.release }}
-      sha: ${{ steps.save.outputs.sha }}
+      release: ${{ steps.loop.outputs.release }}
+      sha: ${{ steps.loop.outputs.sha }}
+      continue: ${{ steps.loop.outputs.continue }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,18 +32,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test selection and count already scored eligible puzzles
+      - name: Check goal and source exhaustion
         id: baseline
         run: |
           python interest/selection.py
           python interest/tests.py
-          # Only use an existing score snapshot if it matches the current sources.
+          complete=false
           if python interest/run.py select; then
-            jq '.selection' .interest/evaluation.json
-            echo "complete=$(jq -r '.selection.complete' .interest/evaluation.json)" >> "$GITHUB_OUTPUT"
-          else
-            echo "complete=false" >> "$GITHUB_OUTPUT"
+            complete=$(jq -r '.selection.complete' .interest/evaluation.json)
           fi
+          if test -f .longmate/seedbank/progress.json && jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then
+            complete=true
+            echo "Seed bank exhausted; add new sources or new mining methods." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.baseline.outputs.complete != 'true'
         with:
@@ -59,58 +63,73 @@ jobs:
           ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
           path: shidare
           persist-credentials: false
-      - name: Build existing engines
+      - name: Build once and test
         if: steps.baseline.outputs.complete != 'true'
         run: |
           python -m pip install python-shogi==1.2.2
+          python -m py_compile longmate/short_seed.py
           bash longmate/build.sh shidare all
           python longmate/test_proof.py
           bash interest/build.sh shidare
-      - name: Stages 1–3 · generate, extract and verify
+      - name: Continuous batches with durable checkpoints
+        id: loop
         if: steps.baseline.outputs.complete != 'true'
         env:
           LIMIT: ${{ inputs.limit || 256 }}
         run: |
-          python longmate/short_seed.py collect
-          python longmate/short_seed.py mine --limit "$LIMIT"
-          python longmate/run.py verify --keep-work
-          # Maintain the legacy scores independently, but do not publish unfiltered results to the game.
-          python longmate/run.py score
-      - name: Save verified material independently of scoring success
-        if: always() && steps.baseline.outputs.complete != 'true'
-        run: |
+          set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A -- .longmate/v2 .longmate/seedbank
-          if ! git diff --cached --quiet; then
-            git commit -m "Longmate quality evidence · $GITHUB_RUN_ID"
-            git push origin HEAD:main
-          fi
-      - name: Stage 4 · incremental Astra scoring
-        if: steps.baseline.outputs.complete != 'true'
-        run: |
-          python interest/extract.py light
-          python interest/extract.py deep
-          python interest/run.py all
-      - name: Stage 5 · audit publication and report progress
-        run: |
-          node interest/audit.cjs
-          jq '.selection' .interest/evaluation.json | tee -a "$GITHUB_STEP_SUMMARY"
-          jq -e '.threshold == 75 and .selection.threshold == 75' < <(jq '{threshold:.settings.threshold,selection}' .interest/evaluation.json)
-      - name: Save scores and filtered catalog
-        id: save
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A -- .interest data/selected
-          if ! git diff --cached --quiet; then
-            if ! git diff --cached --quiet -- data/selected; then
-              echo "release=true" >> "$GITHUB_OUTPUT"
+          save_evidence() {
+            git add -A -- .longmate/v2 .longmate/seedbank
+            if ! git diff --cached --quiet; then
+              git commit -m "Longmate evidence · $GITHUB_RUN_ID batch $batch"
+              git push origin HEAD:main
             fi
-            git commit -m "Quality selection 75+ · $GITHUB_RUN_ID"
-            git push origin HEAD:main
+          }
+          batch=0
+          trap 'save_evidence' EXIT
+          if ! test -f .longmate/seedbank/manifest.json; then
+            python longmate/short_seed.py collect
+            save_evidence
           fi
+          release=false
+          for batch in $(seq 1 12); do
+            before=$(jq -r '.selection.qualified_long' .interest/evaluation.json)
+            python longmate/short_seed.py mine --limit "$LIMIT"
+            python longmate/run.py verify --keep-work
+            python longmate/run.py score
+            save_evidence
+            python interest/extract.py light
+            python interest/extract.py deep
+            python interest/run.py all
+            node interest/audit.cjs
+            jq -e '.settings.threshold == 75 and .selection.threshold == 75' .interest/evaluation.json >/dev/null
+            after=$(jq -r '.selection.qualified_long' .interest/evaluation.json)
+            echo "Batch $batch: $before → $after (net $((after-before)))" | tee -a "$GITHUB_STEP_SUMMARY"
+            git add -A -- .interest data/selected
+            if ! git diff --cached --quiet; then
+              if ! git diff --cached --quiet -- data/selected; then release=true; fi
+              git commit -m "Quality selection 75+ · $GITHUB_RUN_ID batch $batch"
+              git push origin HEAD:main
+            fi
+            if jq -e '.selection.complete' .interest/evaluation.json >/dev/null; then break; fi
+            if jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then break; fi
+            if (( SECONDS > 4500 )); then break; fi
+          done
+          trap - EXIT
+          jq '.selection' .interest/evaluation.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          next=true
+          if jq -e '.selection.complete' .interest/evaluation.json >/dev/null || jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then next=false; fi
+          echo "continue=$next" >> "$GITHUB_OUTPUT"
+      - name: Queue the next run without a waiting interval
+        if: steps.loop.outputs.continue == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT: ${{ inputs.limit || 256 }}
+        run: gh workflow run quality-longmate.yml --ref main -f limit="$LIMIT"
   delivery:
     if: github.ref == 'refs/heads/main' && needs.quality.outputs.release == 'true'
     needs: quality
