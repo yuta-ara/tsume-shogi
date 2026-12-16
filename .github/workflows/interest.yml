@@ -1,0 +1,106 @@
+name: Score and select tsume
+on:
+  push:
+    branches: [main, interest-lab]
+    paths: ['.github/workflows/interest.yml']
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        default: score
+        options: [light, deep, analyze, score, select, all]
+permissions:
+  contents: write
+concurrency:
+  group: interest-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    outputs:
+      release: ${{ steps.save.outputs.release }}
+      sha: ${{ steps.save.outputs.sha }}
+    env:
+      STAGE: ${{ inputs.stage || 'score' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        if: contains(fromJSON('["light","deep","all"]'),env.STAGE)
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - name: Compile observer
+        if: contains(fromJSON('["light","deep","all"]'),env.STAGE)
+        run: bash interest/build.sh shidare
+      - name: Save progress in Git
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cat > "$RUNNER_TEMP/save" <<'SH'
+          set -eu
+          git add -A -- "$@"
+          if ! git diff --cached --quiet; then
+            git commit -qm "Interest $STAGE · $GITHUB_RUN_ID"
+            git push origin "HEAD:$GITHUB_REF"
+          fi
+          SH
+      - name: Replay
+        if: contains(fromJSON('["light","all"]'),env.STAGE)
+        run: |
+          python interest/extract.py light
+          bash "$RUNNER_TEMP/save" .interest/light
+      - name: Optional DFPN
+        if: contains(fromJSON('["deep","all"]'),env.STAGE)
+        run: |
+          python interest/extract.py deep
+          bash "$RUNNER_TEMP/save" .interest/deep
+      - name: Test evidence and scoring
+        if: github.event_name == 'push' || env.STAGE == 'all'
+        run: python interest/tests.py
+      - name: Prove score-only with different weights, without the solver or observation directories
+        if: github.event_name == 'push'
+        run: |
+          test ! -e ./observe
+          temp=$(mktemp -d)
+          mkdir -p "$temp/.interest"
+          for link in data .longmate interest .interest/features; do ln -s "$PWD/$link" "$temp/$link"; done
+          jq '.axes.T=20' interest/settings.json > "$temp/trial.json"
+          (cd "$temp" && python interest/run.py score --settings trial.json)
+          test ! -e "$temp/.interest/light"
+          test ! -e "$temp/.interest/deep"
+          test "$(jq .n "$temp/.interest/evaluation.json")" = "$(jq .n .interest/evaluation.json)"
+      - name: Analyze, rank or select
+        id: save
+        if: contains(fromJSON('["analyze","score","select","all"]'),env.STAGE)
+        run: |
+          stage=$STAGE
+          previous=$(git rev-parse HEAD)
+          python interest/run.py "$stage"
+          if [ "$stage" = all ] || [ "$stage" = select ]; then
+            node interest/audit.cjs
+            bash "$RUNNER_TEMP/save" .interest data/selected
+            if ! git diff --quiet "$previous" HEAD -- data/selected; then
+              echo "release=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            bash "$RUNNER_TEMP/save" .interest
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  delivery:
+    if: github.ref == 'refs/heads/main' && needs.evaluate.outputs.release == 'true'
+    needs: evaluate
+    permissions:
+      contents: read
+      pages: write
+      actions: write
+    uses: ./.github/workflows/interest-delivery.yml
+    with:
+      revision: ${{ needs.evaluate.outputs.sha }}

@@ -1,0 +1,31 @@
+name: Verify selected tsume
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/interest-delivery.yml', 'data/selected/manifest.json', 'review.html']
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  actions: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            data/selected
+            interest
+      - name: Confirm Pages deployment, all public bytes and expire automatic Pages staging only for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python interest/delivery.py
