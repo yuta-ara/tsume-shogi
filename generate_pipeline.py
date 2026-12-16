@@ -193,6 +193,8 @@ def generate(a):
     remaining=max(0,TARGET-len(previous))
     print("TARGET",TARGET,"already",len(previous),"seed_positions",len(seeds),flush=True)
     report={}
+    # Native C++ df-pn is a candidate filter, never the sole acceptance proof.
+    dfpn=cshogi.DfPn(99, min(a.budget, 100000))
     with a.raw.open("w") as f:
         for length in a.plies:
             end=time.monotonic()+a.seconds
@@ -204,6 +206,14 @@ def generate(a):
                 try:
                     key=identity(cells,hand)
                     if key in seen: continue
+                    board=position(cells,hand)
+                    if board is None or len(list(board.check_moves))<3:
+                        rejects["invalid_or_few_checks"]+=1;continue
+                    dfpn.set_max_depth(length+2)
+                    dfpn.set_draw_ply(board.move_number+length)
+                    if not dfpn.search(board):
+                        rejects["native_no_mate_or_unknown"]+=1;continue
+                    rejects["native_mate"]+=1
                     row=verify(cells,hand,length,a.budget)
                     if not row: continue
                     if pattern(row) in known: continue
@@ -220,7 +230,7 @@ def generate(a):
 
 def check(a):
     previous=read_catalog(a.out)
-    if any(r["plies"]<11 for r in previous): raise ValueError("short puzzle in long catalog")
+    if any(r["plies"]<11 or r.get("adoption")!=adoption(r) for r in previous): raise ValueError("short puzzle in long catalog")
     seen={r["id"] for r in previous}
     _,known=seed_positions()
     known.update(pattern(r) for r in previous)
@@ -272,7 +282,7 @@ if __name__=="__main__":
     p.add_argument("--seed",type=int,default=20261216)
     p.add_argument("--raw",type=Path,default=Path("generated-candidates.jsonl"))
     p.add_argument("--stats",type=Path,default=Path("generated-stats.json"))
-    p.add_argument("--out",type=Path,default=Path("data/generated-python-long"))
+    p.add_argument("--out",type=Path,default=Path("data/generated-python-qualified"))
     a=p.parse_args()
     if any(n<11 or n%2==0 or n>99 for n in a.plies) or min(a.count,a.seconds,a.trials,a.budget)<1:
         p.error("positive limits and odd plies 11..99 required")

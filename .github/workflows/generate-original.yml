@@ -27,7 +27,7 @@ permissions:
   contents: write
 concurrency:
   group: generate-original-tsume
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   generate-check:
     runs-on: ubuntu-latest
@@ -42,7 +42,7 @@ jobs:
           python - <<'PY'
           import json, os
           from pathlib import Path
-          p=Path('data/generated-python-long/manifest.json')
+          p=Path('data/generated-python-qualified/manifest.json')
           done=p.exists() and json.loads(p.read_text())['total']>=10000
           with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('done='+str(done).lower()+'\n')
           PY
@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: '3.12'
       - if: steps.target.outputs.done != 'true'
-        run: python -m pip install cshogi python-shogi==1.1.1
+        run: python -m pip install cshogi==1.2.0 python-shogi==1.1.1
       - name: Generate long candidates (random and mutation)
         if: steps.target.outputs.done != 'true'
         env:
@@ -61,8 +61,21 @@ jobs:
           BUDGET: ${{ inputs.budget || '100000' }}
         run: |
           python -m py_compile generate_pipeline.py
+          python -c 'import cshogi; d=cshogi.DfPn(15,1000); assert hasattr(cshogi.Board(),"check_moves"); print("Native df-pn available",d.result)'
           read -r -a lengths <<< "$PLIES"
-          python generate_pipeline.py generate --plies "${lengths[@]}" --count "$COUNT" --seconds "$SECONDS_LIMIT" --budget "$BUDGET" --seed "$GITHUB_RUN_ID"
+          # Use at most two processes on the runner, each with separate intermediate files.
+          left=(); right=(); for i in "${!lengths[@]}"; do if ((i%2==0)); then left+=("${lengths[i]}"); else right+=("${lengths[i]}"); fi; done
+          python generate_pipeline.py generate --plies "${left[@]}" --count "$COUNT" --seconds "$SECONDS_LIMIT" --budget "$BUDGET" --seed "$GITHUB_RUN_ID" --raw left.jsonl --stats left.json &
+          first=$!
+          if ((${#right[@]}>0)); then
+            python generate_pipeline.py generate --plies "${right[@]}" --count "$COUNT" --seconds "$SECONDS_LIMIT" --budget "$BUDGET" --seed "$((GITHUB_RUN_ID+1))" --raw right.jsonl --stats right.json &
+            second=$!
+            wait "$first"; wait "$second"
+          else
+            wait "$first"; touch right.jsonl; echo '{}' > right.json
+          fi
+          cat left.jsonl right.jsonl > generated-candidates.jsonl
+          python -c 'import json; json.dump(json.load(open("left.json"))|json.load(open("right.json")),open("generated-stats.json","w"))'
       - name: Check saved candidates with independent move library
         if: steps.target.outputs.done != 'true'
         env:
@@ -73,7 +86,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A data/generated-python-long
+          git add -A data/generated-python-qualified
           if ! git diff --cached --quiet; then
             git commit -m 'Save independently checked original tsume puzzles'
             git pull --rebase origin main
