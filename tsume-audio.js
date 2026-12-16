@@ -1,14 +1,19 @@
-/* Original, procedurally synthesized arena soundtrack. No downloads or samples. */
+/* Ver.1.22: six original rock/battle soundtracks, randomized without immediate repeats. No downloads or samples. */
 (function(root){
 'use strict';
 const hz=n=>440*Math.pow(2,(n-69)/12);
 function create(){
- let ctx=null,master=null,music=null,sfx=null,noiseBuffer=null,timer=null,nextTime=0,step=0,scene='lobby',mode='all',unlocked=false,visible=true;
- const tempo={lobby:144,play:116};
- const bass=[40,40,43,40,45,40,46,45,40,40,43,40,38,38,41,43,36,36,39,36,41,36,43,41,38,38,41,38,43,43,46,43];
- // Original wrestling entrance riff; quieter syncopated version for thinking.
- const lead=[64,null,67,69,67,null,64,62,64,64,67,null,71,69,67,null,60,null,63,65,63,null,60,58,62,62,65,null,67,70,67,null];
- const quiet=[64,null,null,67,null,null,62,null,64,null,69,null,null,67,null,null,60,null,null,63,null,null,58,null,62,null,65,null,null,67,null,null];
+ let ctx=null,master=null,music=null,sfx=null,noiseBuffer=null,timer=null,nextTime=0,scene='lobby',mode='all',unlocked=false,visible=true;
+ let trackIndex=-1,track=null,trackStep=0;
+ const tracks=[
+ {name:'闘魂点火',bpm:150,roots:[40,40,43,38,40,45,43,38],motif:[12,null,15,17,19,17,15,null],beat:0},
+ {name:'雷鳴の一手',bpm:164,roots:[38,38,41,43,38,45,46,43],motif:[12,12,19,null,17,15,14,15],beat:1},
+ {name:'鋼鉄の王手',bpm:136,roots:[45,41,48,43,45,41,43,40],motif:[12,null,12,15,19,null,17,15],beat:2},
+ {name:'疾風の詰み',bpm:176,roots:[43,46,41,43,48,46,41,38],motif:[19,17,15,12,15,null,17,19],beat:1},
+ {name:'逆転の炎',bpm:148,roots:[36,39,41,43,36,44,41,43],motif:[12,15,null,19,22,19,17,null],beat:2},
+ {name:'決戦の刻',bpm:158,roots:[42,42,45,40,42,47,45,40],motif:[12,18,19,null,15,12,10,12],beat:0}
+ ];
+ function chooseTrack(random=Math.random){const n=tracks.length;trackIndex=trackIndex<0?Math.floor(random()*n):(trackIndex+1+Math.floor(random()*(n-1)))%n;track=tracks[trackIndex];trackStep=0;return track;}
  function ready(){return ctx&&ctx.state==='running'&&mode!=='off'&&visible}
  function make(){
   const AC=root.AudioContext||root.webkitAudioContext;if(!AC)return false;
@@ -35,20 +40,28 @@ function create(){
  function snare(t,v){noise(t,.13,v,1150,'highpass',music);tone(t,175,.075,v*.35,'triangle',music)}
  function hat(t,v){noise(t,.035,v,6200,'highpass',music)}
  function tick(t,i,dt){
-  const lobby=scene==='lobby',b=bass[i],l=(lobby?lead:quiet)[i];
-  if(i%8===0||i%8===3||i%8===6&&lobby)kick(t,lobby?.24:.14);
-  if(i%8===4)snare(t,lobby?.16:.075);
-  if(i%2===0||lobby)hat(t,i%4===0?.07:.035);
-  if(lobby||i%2===0){tone(t,hz(b-12),dt*.9,.16,'triangle',music);if(lobby)tone(t,hz(b),dt*.65,.045,'sawtooth',music);}
-  if(l!==null){tone(t,hz(l),dt*(lobby?.83:1.7),lobby?.1:.06,'triangle',music);if(lobby){tone(t,hz(l+7),dt*.64,.035,'square',music);tone(t,hz(l-12),dt*.73,.045,'sawtooth',music);}}
-  if(i%8===0){for(const n of [b,b+7,b+12])tone(t,hz(n),dt*2.4,lobby?.04:.025,'triangle',music);}
+  const lobby=scene==='lobby',p=track,bar=Math.floor(i/16),q=i%16,b=p.roots[bar%p.roots.length],l=p.motif[(q+(bar%2?2:0))%8],accent=q===0||q===8;
+  if(q===0||q===8||q===(p.beat===1?6:10)||p.beat===2&&q===14)kick(t,lobby?.24:.17);
+  if(q===4||q===12)snare(t,lobby?.16:.12);
+  if(q%2===0||p.beat===1)hat(t,accent?.065:.028);
+  if(q%2===0||p.beat===1&&q%4===3){
+   tone(t,hz(b-12),dt*1.7,.16,'triangle',music);
+   tone(t,hz(b),dt*.8,lobby?.055:.04,'sawtooth',music);
+   if(q%4===0)tone(t,hz(b+7),dt*1.5,.032,'square',music);
+  }
+  if(l!==null&&(lobby||q%4!==3)){
+   const n=b+l; tone(t,hz(n),dt*1.45,lobby?.11:.08,'triangle',music);
+   tone(t,hz(n-12),dt*.85,.038,'sawtooth',music);
+   if(accent)tone(t,hz(n+7),dt*1.1,.025,'square',music);
+  }
+  if(q===0||q===8){for(const n of [b,b+7,b+12])tone(t,hz(n),dt*3.4,lobby?.043:.032,'triangle',music);}
  }
  function stopLoop(){if(timer!==null){root.clearInterval(timer);timer=null;}}
  function schedule(){
   if(!ready()||mode!=='all')return;
-  const dt=60/tempo[scene]/4,now=ctx.currentTime;
+  const now=ctx.currentTime;
   if(nextTime<now)nextTime=now+.035;
-  while(nextTime<now+.16){tick(nextTime,step%32,dt);step++;nextTime+=dt;}
+  while(nextTime<now+.16){if(!track||trackStep>=256)chooseTrack();const dt=60/track.bpm/4;tick(nextTime,trackStep,dt);trackStep++;nextTime+=dt;}
  }
  function update(){
   stopLoop();if(!ctx)return;
@@ -63,7 +76,7 @@ function create(){
   }catch{return Promise.resolve(false)}
  }
  function setMode(m){mode=['all','effects','off'].includes(m)?m:'all';update();if(unlocked&&mode!=='off')unlock();}
- function setScene(s){if(scene===s)return;scene=s==='lobby'?'lobby':'play';step=0;update();}
+ function setScene(s){if(scene===s)return;scene=s==='lobby'?'lobby':'play';chooseTrack();update();}
  function setVisible(v){visible=!!v;update();if(visible&&unlocked&&mode!=='off')unlock();}
  function effect(k){
   if(!ready())return;const t=ctx.currentTime+.008;
@@ -92,7 +105,7 @@ function create(){
    }
   }catch{}
  }
- return {unlock,setMode,setScene,setVisible,effect,get mode(){return mode},get active(){return ready()}};
+ return {unlock,setMode,setScene,setVisible,effect,get trackName(){return track?.name||''},get mode(){return mode},get active(){return ready()}};
 }
 root.TsumeAudio=create();
 })(typeof window!=='undefined'?window:globalThis);
