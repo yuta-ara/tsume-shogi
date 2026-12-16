@@ -1,0 +1,107 @@
+name: Ultra-long full sweep · 35+ proof only
+on:
+  push:
+    branches: [ultralong-mining-lab]
+    paths: ['.github/workflows/ultralong-full.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ultralong-full-lab
+  cancel-in-progress: false
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      urls: ${{ steps.collect.outputs.urls }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install python-shogi==1.2.2
+      - id: collect
+        run: |
+          python -m py_compile longmate/ultralong_full.py
+          urls=$(python longmate/ultralong_parallel.py --discover)
+          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+          echo "Source links: $(jq length <<< "$urls")" >> "$GITHUB_STEP_SUMMARY"
+  research:
+    needs: sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      max-parallel: 19
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tokoroten/edo_era_tsume_shogi
+          ref: 24aca494e0d19273080b9e03b001081a6de92222
+          sparse-checkout: collections/edo
+          path: historical
+          persist-credentials: false
+      - name: Build and test Astra proof engines
+        run: |
+          python -m pip install python-shogi==1.2.2
+          bash longmate/build.sh shidare all
+          python longmate/test_proof.py
+      - name: Exhaustive attempt within time budget
+        env:
+          SOURCE_URLS: ${{ needs.sources.outputs.urls }}
+        run: python longmate/ultralong_full.py --shard ${{ matrix.shard }} --shards 38 --jobs 4 --minutes 90 --output "$RUNNER_TEMP/proof-result.json"
+      - name: Save aggregate results and CC0-derived proofs only (no Actions artifacts)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          dest="research/ultralong-full/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/shard-$SHARD.json"
+          for attempt in $(seq 1 20); do
+            git fetch --depth=1 origin ultralong-mining-lab
+            git reset --hard FETCH_HEAD
+            mkdir -p "$(dirname "$dest")"
+            cp "$RUNNER_TEMP/proof-result.json" "$dest"
+            git add -f "$dest"
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "Long proof results · $GITHUB_RUN_ID shard $SHARD"
+            if git push origin HEAD:ultralong-mining-lab; then exit 0; fi
+            sleep $((3 + SHARD % 7 + attempt))
+          done
+          exit 1
+  summary:
+    needs: research
+    if: always() && needs.research.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ultralong-mining-lab
+      - name: Aggregate and deduplicate across shards
+        run: |
+          python - <<'PY'
+          import json,os,pathlib,collections
+          root=pathlib.Path('research/ultralong-full')/(os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT'])
+          totals=collections.Counter();accepted={};files=list(root.glob('shard-*.json'))
+          for f in files:
+              r=json.loads(f.read_text());totals.update(r['report']['stats'])
+              for row in r['accepted']:accepted[row['id']]=row
+          report={'shards_saved':len(files),'shards_expected':38,'totals':dict(totals),'unique_cc0_accepted':len(accepted),'by_plies':dict(collections.Counter(r['plies'] for r in accepted.values()))}
+          print(json.dumps(report,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(json.dumps(report,indent=2)+'\n')
+          if len(files)!=38:raise SystemExit('incomplete shard results')
+          PY
