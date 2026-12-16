@@ -87,7 +87,7 @@ def modern(limit, stats):
                 count=TOTALS[t]-used[t]
                 if count<0: raise ValueError('invalid inventory')
                 old=b.pieces_in_hand[shogi.WHITE][t]
-                if old: b.remove_piece_from_hand(t,shogi.WHITE,old)
+                for _ in range(old): b.remove_piece_from_hand(t,shogi.WHITE)
                 if count:b.add_piece_into_hand(t,shogi.WHITE,count)
             yield ('modern',b.sfen(),r['moves'])
             stats['modern_loaded']+=1
@@ -160,7 +160,8 @@ def main(a):
     if not source_rows or not (roots or direct): raise RuntimeError('no replayable sources')
     # Exclude exact/mirror duplicates of existing verified positions.
     from store import Store
-    known=set(Store().table('verified'))
+    from verify import external_ids
+    known=set(Store().table('verified')) | set(external_ids()) | {identity(s) for _,s,_ in source_rows}
     keys=[k for k in roots if k not in known]
     rng.shuffle(keys);keys=keys[:a.probes]
     candidates={k:v for k,v in direct.items() if k not in known}
