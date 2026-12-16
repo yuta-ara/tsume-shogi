@@ -22,7 +22,7 @@ def parser():
     p.add_argument('--limit', type=int, default=12, help='proposal slots, not number of accepted puzzles')
     p.add_argument('--branches', type=int, default=8)
     p.add_argument('--depth', type=int, default=2)
-    p.add_argument('--minimum', type=int, choices=range(11, 62, 2), default=15)
+    p.add_argument('--minimum', type=int, choices=range(7, 62, 2), default=15)
     p.add_argument('--from-verified', action='store_true')
     p.add_argument('--reextract', action='store_true')
     p.add_argument('--retry', action='store_true', help='also try previously inconclusive cases once')

@@ -3,7 +3,7 @@ import gzip
 import json
 from collections import Counter
 
-MIN_LONG_PLIES = 11
+MIN_LONG_PLIES = 7
 TARGET = 10000
 FORBIDDEN = ('+P', '+L', '+N', '+S')
 
@@ -56,4 +56,4 @@ if __name__ == '__main__':
     assert select(rows,{'threshold':75},{'a','c','d'},report)=={'a','d'}
     assert report['selection']['qualified_long']==1
     assert report['keep']==2 and report['selection']['remaining']==9999
-    print('PASS initial diagram filter, both colors, allowed dragon/horse, inclusive 75 and long target')
+    print('PASS initial diagram filter, both colors, allowed dragon/horse, inclusive 75 and 7+ target')

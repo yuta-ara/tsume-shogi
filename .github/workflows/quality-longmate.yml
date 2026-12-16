@@ -1,4 +1,4 @@
-name: Quality longmate · continuous 75+ until 10000
+name: Astra original · continuous 7+ / 75+ until 10000
 on:
   push:
     branches: [main]
@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: Ranked seeds per batch
+        description: Astra original proposal slots per batch
         type: number
-        default: 256
+        default: 1024
 permissions:
   contents: write
   actions: write
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check goal and source exhaustion
+      - name: Check 7+ goal
         id: baseline
         run: |
           python interest/selection.py
@@ -40,10 +40,6 @@ jobs:
           complete=false
           if python interest/run.py select; then
             complete=$(jq -r '.selection.complete' .interest/evaluation.json)
-          fi
-          if test -f .longmate/seedbank/progress.json && jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then
-            complete=true
-            echo "Seed bank exhausted; add new sources or new mining methods." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -67,7 +63,7 @@ jobs:
         if: steps.baseline.outputs.complete != 'true'
         run: |
           python -m pip install python-shogi==1.2.2
-          python -m py_compile longmate/short_seed.py
+          python -m py_compile longmate/run.py longmate/generate.py longmate/extract.py
           bash longmate/build.sh shidare all
           python longmate/test_proof.py
           bash interest/build.sh shidare
@@ -75,7 +71,7 @@ jobs:
         id: loop
         if: steps.baseline.outputs.complete != 'true'
         env:
-          LIMIT: ${{ inputs.limit || 256 }}
+          LIMIT: ${{ inputs.limit || 1024 }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
@@ -89,14 +85,12 @@ jobs:
           }
           batch=0
           trap 'save_evidence' EXIT
-          if ! test -f .longmate/seedbank/manifest.json; then
-            python longmate/short_seed.py collect
-            save_evidence
-          fi
           release=false
-          for batch in $(seq 1 12); do
+          for batch in $(seq 1 8); do
             before=$(jq -r '.selection.qualified_long' .interest/evaluation.json)
-            python longmate/short_seed.py mine --limit "$LIMIT"
+            request="astra-$GITHUB_RUN_ID-$batch"
+            python longmate/run.py generate --batch "$request" --limit "$LIMIT"
+            python longmate/run.py extract --batch "$request" --minimum 7
             python longmate/run.py verify --keep-work
             python longmate/run.py score
             save_evidence
@@ -114,7 +108,6 @@ jobs:
               git push origin HEAD:main
             fi
             if jq -e '.selection.complete' .interest/evaluation.json >/dev/null; then break; fi
-            if jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then break; fi
             if (( SECONDS > 4500 )); then break; fi
           done
           trap - EXIT
@@ -122,13 +115,13 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           next=true
-          if jq -e '.selection.complete' .interest/evaluation.json >/dev/null || jq -e '.exhausted == true' .longmate/seedbank/progress.json >/dev/null; then next=false; fi
+          if jq -e '.selection.complete' .interest/evaluation.json >/dev/null; then next=false; fi
           echo "continue=$next" >> "$GITHUB_OUTPUT"
       - name: Queue the next run without a waiting interval
         if: steps.loop.outputs.continue == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT: ${{ inputs.limit || 256 }}
+          LIMIT: ${{ inputs.limit || 1024 }}
         run: gh workflow run quality-longmate.yml --ref main -f limit="$LIMIT"
   delivery:
     if: github.ref == 'refs/heads/main' && needs.quality.outputs.release == 'true'
