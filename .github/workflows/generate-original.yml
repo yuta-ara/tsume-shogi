@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 75
     env:
       QT_QPA_PLATFORM: offscreen
-      UPSTREAM: ${{ runner.temp }}/ShogiBoardQ
+      UPSTREAM: ${{ github.workspace }}/../ShogiBoardQ
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,8 +39,10 @@ jobs:
       - name: Fetch pinned upstream and submodules
         if: steps.target.outputs.done != 'true'
         run: |
-          git clone --no-checkout https://github.com/hnakada123/ShogiBoardQ.git "$UPSTREAM"
-          git -C "$UPSTREAM" checkout 9403424c70576de5825015c793e708552f4147cc
+          mkdir -p "$UPSTREAM"
+          git -C "$UPSTREAM" init
+          git -C "$UPSTREAM" fetch --depth 1 https://github.com/hnakada123/ShogiBoardQ.git 9403424c70576de5825015c793e708552f4147cc
+          git -C "$UPSTREAM" checkout --detach FETCH_HEAD
           git -C "$UPSTREAM" submodule update --init --recursive --depth 1
           python -m py_compile library_long.py generate_pipeline.py generate_tsume.py
           python library_long.py seeds --upstream "$UPSTREAM"
