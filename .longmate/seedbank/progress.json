@@ -1,1 +1,1 @@
-{"counts":{"branch_roots":21101,"new_candidates":16820,"probe_mate":8188,"probe_no_mate":12156,"probe_too_long":577,"probe_unknown":180,"sources_mined":3153},"cursor":2560,"epoch_roots":19046,"external_cursor":1280,"external_low_score":593,"external_scored":1280}
+{"counts":{"branch_roots":23264,"new_candidates":18311,"probe_mate":8975,"probe_no_mate":13449,"probe_too_long":637,"probe_unknown":203,"sources_mined":3468},"cursor":2816,"epoch_roots":21209,"external_cursor":1408,"external_low_score":652,"external_scored":1408}
