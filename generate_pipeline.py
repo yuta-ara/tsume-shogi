@@ -108,28 +108,112 @@ def read_catalog(out):
     return [r for g in json.loads(m.read_text())["groups"] for b in g["batches"]
             for r in json.loads((out/b["file"]).read_text())]
 
+TARGET=10000
+
+def pattern(row):
+    # Relative to the initial king, invariant to translation and reflection.
+    board=shogi.Board(row["sfen"])
+    k=next(i for i in range(81) if board.piece_at(i) and board.piece_at(i).symbol()=="k")
+    def xy(u):
+        return (9-int(u[0])-k%9,ord(u[1])-97-k//9)
+    def norm(sign):
+        return tuple((u[0] if u[1]=="*" else (sign*xy(u[:2])[0],xy(u[:2])[1]),
+                      sign*xy(u[2:4])[0],xy(u[2:4])[1],u.endswith("+")) for u in row["pv"])
+    return min(repr(norm(1)),repr(norm(-1)))
+
+def adoption(row):
+    b=shogi.Board(row["sfen"])
+    checks=0
+    for m in list(b.legal_moves):
+        b.push(m)
+        checks+=int(b.is_check())
+        b.pop()
+    if checks<3: raise ValueError("first_checks_below_three")
+    pv=row["pv"]
+    sacrifices=0
+    for i in range(0,len(pv)-2,2):
+        u,v,n=pv[i:i+3]
+        taken=v[1]!="*" and v[2:4]==u[2:4]
+        recaptured=n[1]!="*" and n[2:4]==v[2:4]
+        if i==0 and taken and recaptured: raise ValueError("initial_simple_exchange")
+        if taken and not recaptured: sacrifices+=1
+    if sacrifices<1: raise ValueError("no_sacrifice")
+    return {"first_check_choices":checks,"nonrecaptured_sacrifices":sacrifices}
+
+def seed_positions():
+    # Existing licensed long diagrams are mutation seeds, never copied as new puzzles.
+    folder=Path("data/interest-v4")
+    m=folder/"manifest.json"
+    if not m.exists(): return [],set()
+    seeds=[];known=set()
+    for g in json.loads(m.read_text())["groups"]:
+        if g["plies"]<11: continue
+        for batch in g["batches"]:
+            for r in json.loads((folder/batch["file"]).read_text()):
+                known.add(pattern(r))
+                if "+" in r["sfen"].split()[0]: continue
+                try:
+                    cells,hand=reconstruct(r["sfen"])
+                    if "K" not in cells.values():
+                        sq=next((xy for xy in [(8,8),(0,8),(4,8)] if xy not in cells),None)
+                        if sq is None: continue
+                        cells[sq]="K"
+                    seeds.append((r["plies"],cells,hand))
+                except ValueError: continue
+    return seeds,known
+
+def mutate(rng,seeds,length):
+    options=[s for s in seeds if abs(s[0]-length)<=4] or seeds
+    if not options or rng.random()<0.15: return (*candidate(rng,length),False)
+    _,cells,hand=rng.choice(options)
+    cells=dict(cells);hand=hand.copy()
+    kx,ky=next(xy for xy,p in cells.items() if p=="k")
+    nearby=[(x,y) for x in range(max(0,kx-4),min(9,kx+5))
+            for y in range(max(0,ky-3),min(9,ky+5)) if (x,y) not in cells]
+    movable=[xy for xy,p in cells.items() if p not in ("K","k")]
+    op=rng.randrange(4)
+    if op==0 and movable and nearby:
+        xy=rng.choice(movable);cells[rng.choice(nearby)]=cells.pop(xy)
+    elif op==1 and movable:
+        xy=rng.choice(movable);p=cells[xy];q=rng.choice("RBGGSNLP");cells[xy]=q.lower() if p.islower() else q
+    elif op==2 and nearby:
+        cells[rng.choice(nearby)]=rng.choice("RBGGSNLP")
+    else:
+        p=rng.choice("RBGGSNLP")
+        if hand[p] and rng.random()<.5: hand[p]-=1
+        else: hand[p]+=1
+    return cells,hand,True
+
 def generate(a):
     rng=random.Random(a.seed)
-    seen={r["id"] for r in read_catalog(a.out)}
+    previous=read_catalog(a.out)
+    seen={r["id"] for r in previous}
+    seeds,known=seed_positions()
+    known.update(pattern(r) for r in previous)
+    remaining=max(0,TARGET-len(previous))
+    print("TARGET",TARGET,"already",len(previous),"seed_positions",len(seeds),flush=True)
     report={}
     with a.raw.open("w") as f:
         for length in a.plies:
             end=time.monotonic()+a.seconds
             count=attempts=0
             rejects=Counter()
-            while count<a.count and attempts<a.trials and time.monotonic()<end:
+            while remaining>0 and count<a.count and attempts<a.trials and time.monotonic()<end:
                 attempts+=1
-                cells,hand=candidate(rng,length)
+                cells,hand,derived=mutate(rng,seeds,length)
                 try:
                     key=identity(cells,hand)
                     if key in seen: continue
                     row=verify(cells,hand,length,a.budget)
                     if not row: continue
+                    if pattern(row) in known: continue
+                    row["adoption"]=adoption(row)
+                    row["source"]="Mutated from Generated Tsume-Shogi v6 (CC BY 4.0)" if derived else "Random original generation"
                     row["tree"]=tree(position(cells,hand),length,Solver(a.budget))
                 except (BudgetExceeded,ValueError,RuntimeError):
                     rejects["search_rejected"]+=1; continue
                 f.write(json.dumps(row,separators=(",",":"))+"\n");f.flush()
-                seen.add(key);count+=1
+                seen.add(key);known.add(pattern(row));count+=1;remaining-=1
             report[length]={"candidates":attempts,"generated":count,**rejects}
             print("GENERATED",length,report[length],flush=True)
     a.stats.write_text(json.dumps(report))
@@ -138,6 +222,8 @@ def check(a):
     previous=read_catalog(a.out)
     if any(r["plies"]<11 for r in previous): raise ValueError("short puzzle in long catalog")
     seen={r["id"] for r in previous}
+    _,known=seed_positions()
+    known.update(pattern(r) for r in previous)
     accepted=[]; rejected=Counter()
     for line in a.raw.read_text().splitlines():
         row=json.loads(line)
@@ -152,35 +238,37 @@ def check(a):
             if tree(position(cells,hand),length,Solver(a.budget))!=row["tree"]:
                 raise ValueError("tree mismatch")
             independent(row)
+            if pattern(row) in known or adoption(row)!=row["adoption"]: raise ValueError("adoption or pattern mismatch")
         except (BudgetExceeded,ValueError,RuntimeError,KeyError):
             rejected[length]+=1;continue
         row["verification"]="cshogi exhaustive bounded proof + python-shogi independent legal replay"
-        seen.add(row["id"]);accepted.append(row)
+        seen.add(row["id"]);known.add(pattern(row));accepted.append(row)
     counts=Counter(r["plies"] for r in previous)
     merged=list(previous)
     for row in accepted:
         n=row["plies"]
-        if counts[n]<10000: merged.append(row);counts[n]+=1
+        if len(merged)<TARGET: merged.append(row);counts[n]+=1
     report={"seed":a.seed,"generation":json.loads(a.stats.read_text()),
             "verified_new":dict(Counter(r["plies"] for r in accepted)),
-            "check_rejected":dict(rejected),"catalog_counts":dict(counts),"total":len(merged),
+            "check_rejected":dict(rejected),"catalog_counts":dict(counts),"total":len(merged),"target":TARGET,"remaining":max(0,TARGET-len(merged)),"target_met":len(merged)==TARGET,
             "limits":"Bounded mate search; alternatives up to +2 plies; no complete proof of arbitrarily long alternate mates or all aesthetic criteria."}
     print("VERIFIED",json.dumps(report),flush=True)
-    if not accepted: raise RuntimeError("No newly verified puzzles; existing catalog unchanged")
-    m=split(merged,a.out,False)
-    keep={b["file"] for g in m["groups"] for b in g["batches"]}
-    for f in a.out.glob("ply*-*.json"):
-        if f.name not in keep: f.unlink()
+    a.out.mkdir(parents=True,exist_ok=True)
+    if merged and accepted:
+        m=split(merged,a.out,False)
+        keep={b["file"] for g in m["groups"] for b in g["batches"]}
+        for f in a.out.glob("ply*-*.json"):
+            if f.name not in keep: f.unlink()
     (a.out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("stage",choices=["generate","check"])
     p.add_argument("--plies",nargs="+",type=int,default=[11,13,15,17,19,21])
-    p.add_argument("--count",type=int,default=3)
-    p.add_argument("--seconds",type=int,default=60)
+    p.add_argument("--count",type=int,default=10000)
+    p.add_argument("--seconds",type=int,default=180)
     p.add_argument("--trials",type=int,default=100000)
-    p.add_argument("--budget",type=int,default=60000)
+    p.add_argument("--budget",type=int,default=100000)
     p.add_argument("--seed",type=int,default=20261216)
     p.add_argument("--raw",type=Path,default=Path("generated-candidates.jsonl"))
     p.add_argument("--stats",type=Path,default=Path("generated-stats.json"))
