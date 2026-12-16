@@ -52,7 +52,7 @@ def links(url):
     return list(dict.fromkeys(urljoin(url,x).split('#')[0] for x in p.urls
         if urljoin(url,x).startswith(BASE)))
 
-def modern(limit, stats):
+def discover(stats):
     direct=[]; details=[]
     for i in range(1,12):
         try:
@@ -70,6 +70,10 @@ def modern(limit, stats):
     # Spread requests across the length groups, not just the longest two.
     rng=random.Random(1729)
     rng.shuffle(direct)
+    return direct
+
+def modern(limit, stats, urls=None):
+    direct=discover(stats) if urls is None else urls
     for url in direct[:limit]:
         try:
             text=get(url)

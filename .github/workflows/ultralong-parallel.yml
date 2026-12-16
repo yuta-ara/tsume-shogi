@@ -1,0 +1,64 @@
+name: Ultra-long parallel research · 63+ plies
+on:
+  push:
+    branches: [ultralong-mining-lab]
+    paths: ['.github/workflows/ultralong-parallel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ultralong-parallel-lab
+  cancel-in-progress: false
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      urls: ${{ steps.collect.outputs.urls }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install python-shogi==1.2.2
+      - id: collect
+        run: |
+          python -m py_compile longmate/ultralong_parallel.py longmate/ultralong_lab.py
+          urls=$(python longmate/ultralong_parallel.py --discover)
+          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+          echo "Source links: $(jq length <<< "$urls")" >> "$GITHUB_STEP_SUMMARY"
+  research:
+    needs: sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tokoroten/edo_era_tsume_shogi
+          ref: 24aca494e0d19273080b9e03b001081a6de92222
+          sparse-checkout: collections/edo
+          path: historical
+          persist-credentials: false
+      - name: Build Astra proof engines
+        run: |
+          python -m pip install python-shogi==1.2.2
+          bash longmate/build.sh shidare all
+      - name: Mine and prove ultra-long positions
+        env:
+          SOURCE_URLS: ${{ needs.sources.outputs.urls }}
+        run: python longmate/ultralong_parallel.py --shard ${{ matrix.shard }} --shards 18 --jobs 4
