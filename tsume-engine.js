@@ -17,7 +17,8 @@ function* destinations(b,i,p){const x=i%9,y=Math.floor(i/9),d=side(p)==='b'?1:-1
 function checked(s,t=s.t){const k=s.b.indexOf(t==='b'?'K':'k');if(k<0)return false;for(let i=0;i<81;i++){const p=s.b[i];if(side(p)!==other(t))continue;for(const j of destinations(s.b,i,p))if(j===k)return true}return false}
 function apply(s,m){const b=s.b.slice(),h={...s.h},j=idx(m.slice(2,4));let p;if(m[1]==='*'){p=s.t==='b'?m[0]:m[0].toLowerCase();h[p]--;if(!h[p])delete h[p]}else{const i=idx(m.slice(0,2));p=b[i];if(b[j]){const c=b[j].slice(-1),k=s.t==='b'?c.toUpperCase():c.toLowerCase();h[k]=(h[k]||0)+1}b[i]='';if(m.endsWith('+'))p='+'+p}b[j]=p;return {b,h,t:other(s.t),ply:s.ply+1}}
 function* pseudo(s){const {b,h,t}=s;for(let i=0;i<81;i++){const p=b[i];if(side(p)!==t)continue;const k=p.toUpperCase();for(const j of destinations(b,i,p)){if(side(b[j])===t||b[j]?.toUpperCase()==='K')continue;const u=sq(i)+sq(j);if(!dead(k,t,j))yield u;if('RBSNLP'.includes(k)&&k.length===1&&(zone(t,i)||zone(t,j)))yield u+'+'}}const pawns=new Set();for(let i=0;i<81;i++)if(b[i]===(t==='b'?'P':'p'))pawns.add(i%9);for(const k of TYPES){const p=t==='b'?k:k.toLowerCase();if(!h[p])continue;for(let j=0;j<81;j++)if(!b[j]&&!dead(k,t,j)&&!(k==='P'&&pawns.has(j%9)))yield k+'*'+sq(j)}}
-function* legalMoves(s,checkingOnly=false,pawnTest=true){for(const m of pseudo(s)){const n=apply(s,m);if(checked(n,s.t))continue;const check=checked(n,n.t);if(checkingOnly&&!check)continue;if(pawnTest&&m.startsWith('P*')&&check){const j=idx(m.slice(2,4)),k=n.b.indexOf(n.t==='b'?'K':'k');if(k===j+(s.t==='b'?-9:9)&&!hasLegal(n,false,false))continue}yield m}}
+function* legalMoves(s,checkingOnly=false,pawnTest=true,only=null){for(const m of pseudo(s)){if(only!==null&&m!==only)continue;const n=apply(s,m);if(checked(n,s.t))continue;const check=checked(n,n.t);if(checkingOnly&&!check)continue;if(pawnTest&&m.startsWith('P*')&&check){const j=idx(m.slice(2,4)),k=n.b.indexOf(n.t==='b'?'K':'k');if(k===j+(s.t==='b'?-9:9)&&!hasLegal(n,false,false))continue}yield m}}
+function isLegal(s,move,checkingOnly=false){return typeof move==="string"&&!legalMoves(s,checkingOnly,true,move).next().done}
 function hasLegal(s,checkingOnly=false,pawnTest=true){return !legalMoves(s,checkingOnly,pawnTest).next().done}
 function legal(s,checkingOnly=false,pawnTest=true){return Array.from(legalMoves(s,checkingOnly,pawnTest))}
 const UNKNOWN=Symbol('unknown');
@@ -32,5 +33,5 @@ try{for(const m of legalMoves(s,attacking)){found=true;const v=distance(apply(s,
 if(!found)return {status:!attacking?'mate':'no-move',move:null,nodes};
 return {status:score===Infinity?'not-within-limit':'proved',move:best,distance:Number.isFinite(score)?score:null,nodes}}
 catch(e){if(e!==UNKNOWN)throw e;return {status:'unknown',move:null,distance:null,nodes}}}
-global.TsumeEngine={parse,encode,apply,legal,hasLegal,checked,search,sq,idx};
+global.TsumeEngine={parse,encode,apply,legal,isLegal,hasLegal,checked,search,sq,idx};
 })(typeof self!=='undefined'?self:globalThis);

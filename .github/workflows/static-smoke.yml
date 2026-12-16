@@ -2,7 +2,7 @@ name: Static game smoke
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tests/engine.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tests/engine.cjs', 'tests/audit-long.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +57,7 @@ jobs:
           node --check tsume-engine.js
           node --check tsume-worker.js
           node tests/engine.cjs
+          node tests/audit-long.cjs
       - name: Browser test
         run: |
           npm install --no-save playwright
@@ -157,6 +158,26 @@ jobs:
             const nextIndex=await page.evaluate(()=>index);
             await page.mouse.move(board.x+board.width*.8,board.y+board.height*.5);await page.mouse.down();await page.mouse.move(board.x+board.width*.2,board.y+board.height*.5,{steps:6});await page.mouse.up();
             assert.equal(await page.evaluate(()=>index),nextIndex);assert(await page.evaluate(()=>shown===problem.sfen&&played===0));
+            // Long compact PV. Exercise the exact same UI used on phones.
+            await page.reload();
+            await page.waitForFunction(()=>!loading && !!problem);
+            await page.click('#start');
+            await page.selectOption('#mate-select','61');
+            await page.waitForFunction(()=>!loading && problem?.plies===61);
+            await page.click('#answer');
+            assert.equal(await page.evaluate(()=>answerFrames.length),62);
+            await page.click('#answer-close');
+            await page.click('#hint');
+            assert(await page.evaluate(()=>selected===problem.pv[0].slice(0,2)));
+            for(let i=0;i<61;i+=2){
+              await page.evaluate(i=>{
+                if(!legalNow.includes(problem.pv[i]))throw Error('unplayable at '+i);
+                play(problem.pv[i]);
+              },i);
+              await page.waitForFunction(()=>!busy);
+            }
+            assert(await page.evaluate(()=>played===61 && ended && solved===1));
+            console.log('PASS: 61 plies including all automatic replies, hint and solution');
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}
