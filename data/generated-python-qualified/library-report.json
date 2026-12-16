@@ -1,0 +1,18 @@
+{
+  "strategy": "upstream grow-tsume + novel certified-line suffixes; strict independent proof",
+  "upstream_revision": "9403424c70576de5825015c793e708552f4147cc",
+  "candidate_count": 1000,
+  "outcomes": {
+    "strict_proof_failed": 154,
+    "proof_budget_exhausted": 128
+  },
+  "generator_failures": {},
+  "new_by_length": {},
+  "catalog_counts": {
+    "11": 1
+  },
+  "total": 1,
+  "target": 10000,
+  "remaining": 9999,
+  "source_counts": {}
+}
