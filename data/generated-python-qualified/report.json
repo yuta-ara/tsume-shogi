@@ -1,0 +1,65 @@
+{
+  "seed": 49726030901,
+  "generation": {
+    "11": {
+      "candidates": 2059,
+      "generated": 1,
+      "native_mate": 889,
+      "native_no_mate_or_unknown": 519,
+      "search_rejected": 445,
+      "invalid_or_few_checks": 567
+    },
+    "15": {
+      "candidates": 1508,
+      "generated": 0,
+      "native_mate": 666,
+      "search_rejected": 656,
+      "native_no_mate_or_unknown": 330,
+      "invalid_or_few_checks": 433
+    },
+    "19": {
+      "candidates": 1161,
+      "generated": 0,
+      "invalid_or_few_checks": 193,
+      "native_mate": 623,
+      "search_rejected": 667,
+      "native_no_mate_or_unknown": 285
+    },
+    "13": {
+      "candidates": 1635,
+      "generated": 0,
+      "search_rejected": 587,
+      "native_mate": 751,
+      "invalid_or_few_checks": 444,
+      "native_no_mate_or_unknown": 364
+    },
+    "17": {
+      "candidates": 1416,
+      "generated": 0,
+      "native_no_mate_or_unknown": 311,
+      "native_mate": 639,
+      "search_rejected": 681,
+      "invalid_or_few_checks": 375
+    },
+    "21": {
+      "candidates": 994,
+      "generated": 0,
+      "invalid_or_few_checks": 172,
+      "native_mate": 632,
+      "search_rejected": 613,
+      "native_no_mate_or_unknown": 190
+    }
+  },
+  "verified_new": {
+    "11": 1
+  },
+  "check_rejected": {},
+  "catalog_counts": {
+    "11": 1
+  },
+  "total": 1,
+  "target": 10000,
+  "remaining": 9999,
+  "target_met": false,
+  "limits": "Bounded mate search; alternatives up to +2 plies; no complete proof of arbitrarily long alternate mates or all aesthetic criteria."
+}
