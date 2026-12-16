@@ -1,0 +1,68 @@
+name: Verify public long mates and expire release staging files
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pages-longmate-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: data/longmate
+      - name: Verify deployed bytes, then remove only this release's automatic Pages uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import concurrent.futures, json, os, pathlib, subprocess, time, urllib.request
+          repo = os.environ['GITHUB_REPOSITORY']
+          sha = os.environ['GITHUB_SHA']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/{path}']))
+          # Branch-based Pages always creates a temporary github-pages upload.
+          # Only the runs for the long mate release and this deployment are in scope.
+          release = {49774152531,49774252257,49774346105,49774437605,49774524322,
+                     49774617142,49774697284,49774729309,49774788146}
+          for _ in range(45):
+              current = [r for r in api(f'runs?head_sha={sha}&per_page=50')['workflow_runs']
+                         if r['path']=='dynamic/pages/pages-build-deployment' and r['head_sha']==sha]
+              if any(r['conclusion']=='success' for r in current):
+                  release.update(r['id'] for r in current if r['status']=='completed')
+                  break
+              time.sleep(6)
+          else:
+              raise RuntimeError('No completed Pages deployment, keeping staging files')
+          base='https://yuta-ara.github.io/tsume-shogi/'
+          def verify(path):
+              local=pathlib.Path(path).read_bytes()
+              for i in range(4):
+                  try:
+                      with urllib.request.urlopen(base+path+'?v='+sha+str(i),timeout=20) as resp:
+                          if resp.read()==local: return True
+                  except OSError:
+                      pass
+                  time.sleep(2)
+              raise RuntimeError(path)
+          manifest=json.loads(pathlib.Path('data/longmate/manifest.json').read_text())
+          assert manifest['total']==sum(g['count'] for g in manifest['groups'])==10000
+          files=['index.html','tsume-engine.js','data/longmate/manifest.json','data/longmate/report.json']
+          files += ['data/longmate/'+b['file'] for g in manifest['groups'] for b in g['batches']]
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              print('Verified deployed files',sum(pool.map(verify,files)),flush=True)
+          for rid in sorted(release):
+              run=api(f'runs/{rid}')
+              if run['path']!='dynamic/pages/pages-build-deployment' or run['status']!='completed': continue
+              for a in api(f'runs/{rid}/artifacts')['artifacts']:
+                  if a['name']=='github-pages' and not a['expired']:
+                      print('Expire Pages staging upload',rid,a['id'],flush=True)
+                      subprocess.run(['gh','api','--method','DELETE',f"repos/{repo}/actions/artifacts/{a['id']}"],check=True)
+          verify('data/longmate/manifest.json')
+          verify(files[-1])
+          PY
