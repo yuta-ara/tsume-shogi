@@ -3,7 +3,7 @@
 const KEY='tsume-progress-v124',blank=()=>({version:1,records:{},favorites:{},rating:1000,best:{streak:0,sprint:0,boss:0},resume:null,volume:{music:70,sfx:85},tutorial:false});
 const power=p=>{const n=p?.solver_nodes_proof??p?.solver_nodes;return Number.isFinite(n)&&n>=0?n:null};
 const difficulty=p=>power(p)===null?null:Math.max(400,Math.min(3000,Math.round(400+220*Math.log10(1+power(p)))));
-const snapshot=p=>({id:String(p.id),sfen:p.sfen,pv:[...p.pv],plies:p.plies,solver_nodes_proof:p.solver_nodes_proof,solver_nodes:p.solver_nodes,interest_score:p.interest_score,verification:{status:'verified'}});
+const snapshot=p=>({id:String(p.id),sfen:p.sfen,pv:[...p.pv],plies:p.plies,solver_nodes_proof:p.solver_nodes_proof??null,solver_nodes:p.solver_nodes??null,interest_score:p.interest_score??null,verification:{status:'verified'}});
 function read(storage){try{const x=JSON.parse(storage.getItem(KEY));if(x?.version===1&&x.records&&x.favorites)return {...blank(),...x}}catch{}return blank()}
 function write(storage,s){try{storage.setItem(KEY,JSON.stringify(s));return true}catch{return false}}
 function record(s,p,result,ranked=false){if(!p?.id||!Array.isArray(p.pv)||p.pv.length!==p.plies)return 0;const id=String(p.id),old=s.records[id],r=old||{p:snapshot(p),first:result,solved:false,tries:0};r.tries++;r.last=result;r.time=Date.now();if(result==='win')r.solved=true;s.records[id]=r;let delta=0;const d=difficulty(p);if(ranked&&!old&&d!==null){const expected=1/(1+10**((d-s.rating)/400));const next=Math.max(100,Math.round(s.rating+32*((result==='win'?1:0)-expected)));delta=next-s.rating;s.rating=next}return delta}
