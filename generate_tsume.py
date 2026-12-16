@@ -18,7 +18,7 @@ def sfen(cells, hand, turn="b"):
     rest = TOTAL.copy()
     for p in cells.values():
         if p.upper() != "K":
-            rest[p.upper()] -= 1
+            rest[p[-1].upper()] -= 1
     rest.subtract(hand)
     if min(rest.values()) < 0:
         raise ValueError("invalid inventory")

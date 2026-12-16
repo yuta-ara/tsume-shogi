@@ -89,9 +89,12 @@ def reconstruct(sfen):
     cells = {}
     for y, rank in enumerate(diagram.split("/")):
         x=0
+        promoted=False
         for p in rank:
+            if p=="+": promoted=True;continue
             if p.isdigit(): x+=int(p)
-            else: cells[x,y]=p; x+=1
+            else:
+                cells[x,y]=("+" if promoted else "")+p; x+=1; promoted=False
         if x!=9: raise ValueError("rank")
     hand=Counter()
     n=""
