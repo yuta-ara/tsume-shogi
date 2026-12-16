@@ -87,6 +87,9 @@ class Solver:
         if depth == 0:
             return None
         best = None
+        if black:
+            checking=set(board.check_moves)
+            moves=[move for move in moves if move in checking]
         for move in moves:
             board.push(move)
             try:
@@ -117,7 +120,11 @@ class Solver:
             return ([], not any(board.pieces_in_hand[BLACK]))
         black = board.turn == BLACK
         choices = []
-        for move in list(board.legal_moves):
+        moves=list(board.legal_moves)
+        if black:
+            checking=set(board.check_moves)
+            moves=[move for move in moves if move in checking]
+        for move in moves:
             board.push(move)
             try:
                 d = self.distance(board, depth-1) if not black or board.is_check() else None

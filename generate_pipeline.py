@@ -196,7 +196,8 @@ def generate(a):
     # Native C++ df-pn is a candidate filter, never the sole acceptance proof.
     with a.raw.open("w") as f:
         for length in a.plies:
-            dfpn=cshogi.DfPn(length+2, min(a.budget, 100000))
+            dfpn=cshogi.DfPn(length, min(a.budget, 100000))
+            short=cshogi.DfPn(length-2, min(a.budget, 100000))
             end=time.monotonic()+a.seconds
             count=attempts=0
             rejects=Counter()
@@ -212,14 +213,20 @@ def generate(a):
                     if not dfpn.search(board):
                         rejects["native_no_mate_or_unknown"]+=1;continue
                     rejects["native_mate"]+=1
+                    if short.search(board):
+                        rejects["native_short_mate"]+=1;continue
                     row=verify(cells,hand,length,a.budget)
-                    if not row: continue
-                    if pattern(row) in known: continue
+                    if not row:
+                        rejects["strict_proof_failed"]+=1;continue
+                    if pattern(row) in known:
+                        rejects["duplicate_pattern"]+=1;continue
                     row["adoption"]=adoption(row)
                     row["source"]="Mutated from Generated Tsume-Shogi v6 (CC BY 4.0)" if derived else "Random original generation"
                     row["tree"]=tree(position(cells,hand),length,Solver(a.budget))
-                except (BudgetExceeded,ValueError,RuntimeError):
-                    rejects["search_rejected"]+=1; continue
+                except BudgetExceeded:
+                    rejects["proof_budget_exhausted"]+=1;continue
+                except (ValueError,RuntimeError) as e:
+                    rejects["rejected:"+str(e)[:90]]+=1;continue
                 f.write(json.dumps(row,separators=(",",":"))+"\n");f.flush()
                 seen.add(key);known.add(pattern(row));count+=1;remaining-=1
             report[length]={"candidates":attempts,"generated":count,**rejects}
@@ -272,7 +279,7 @@ def check(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("stage",choices=["generate","check"])
-    p.add_argument("--plies",nargs="+",type=int,default=[11,13,15,17,19,21])
+    p.add_argument("--plies",nargs="+",type=int,default=[15,17,19,21,23,25,27,29,31])
     p.add_argument("--count",type=int,default=10000)
     p.add_argument("--seconds",type=int,default=180)
     p.add_argument("--trials",type=int,default=100000)
