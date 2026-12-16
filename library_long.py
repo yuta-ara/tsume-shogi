@@ -51,13 +51,13 @@ def run_cli(a):
     cli=a.cli.resolve()
     for n in a.plies:
         output=work/f"new{n}.txt";ck=work/f"grow{n}.json"
-        cmd=[str(cli),"grow-tsume","--engine","builtin","--target-moves",str(n),
+        cmd=[str(cli),"grow-tsume","--target-moves",str(n),
              "--max-positions","25","--beam-width","32","--branch-factor","48",
-             "--max-attack","20","--max-defend","14","--step-timeout-ms","1500",
+             "--max-attack-pieces","20","--max-defend-pieces","14","--step-timeout-ms","1500",
              "--verify-query-timeout-ms","5000","--verify-budget-seconds","90",
              "--seed-file",str(work/f"seed{n}.txt"),"--donor-file",str(work/"excluded.txt"),
-             "--exclude-file",str(work/"excluded.txt"),"--checkpoint",str(ck),
-             "--output",str(output),"--stdin-control"]
+             "--exclude-file",str(work/"excluded.txt"),"--checkpoint-path",str(ck),
+             "--output-path",str(output),"--stdin-control"]
         print("CLI START",n,flush=True)
         with (work/f"cli{n}.jsonl").open("w") as log:
             proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,text=True)
