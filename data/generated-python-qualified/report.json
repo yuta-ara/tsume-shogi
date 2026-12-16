@@ -1,58 +1,97 @@
 {
-  "seed": 49726030901,
+  "seed": 49735792771,
   "generation": {
-    "11": {
-      "candidates": 2059,
-      "generated": 1,
-      "native_mate": 889,
-      "native_no_mate_or_unknown": 519,
-      "search_rejected": 445,
-      "invalid_or_few_checks": 567
-    },
     "15": {
-      "candidates": 1508,
+      "candidates": 22852,
       "generated": 0,
-      "native_mate": 666,
-      "search_rejected": 656,
-      "native_no_mate_or_unknown": 330,
-      "invalid_or_few_checks": 433
+      "invalid_or_few_checks": 6122,
+      "native_mate": 10396,
+      "native_short_mate": 10328,
+      "rejected:invalid inventory": 1192,
+      "native_no_mate_or_unknown": 5141,
+      "proof_budget_exhausted": 64,
+      "strict_proof_failed": 4
     },
     "19": {
-      "candidates": 1161,
+      "candidates": 18611,
       "generated": 0,
-      "invalid_or_few_checks": 193,
-      "native_mate": 623,
-      "search_rejected": 667,
-      "native_no_mate_or_unknown": 285
+      "native_no_mate_or_unknown": 4517,
+      "native_mate": 10138,
+      "native_short_mate": 10109,
+      "invalid_or_few_checks": 3031,
+      "rejected:invalid inventory": 925,
+      "proof_budget_exhausted": 29
     },
-    "13": {
-      "candidates": 1635,
+    "23": {
+      "candidates": 21616,
       "generated": 0,
-      "search_rejected": 587,
-      "native_mate": 751,
-      "invalid_or_few_checks": 444,
-      "native_no_mate_or_unknown": 364
+      "native_mate": 9885,
+      "native_short_mate": 9882,
+      "native_no_mate_or_unknown": 4817,
+      "invalid_or_few_checks": 5740,
+      "rejected:invalid inventory": 1172,
+      "proof_budget_exhausted": 3
+    },
+    "27": {
+      "candidates": 20951,
+      "generated": 0,
+      "native_mate": 9502,
+      "native_short_mate": 9498,
+      "invalid_or_few_checks": 5618,
+      "native_no_mate_or_unknown": 4806,
+      "rejected:invalid inventory": 1025,
+      "proof_budget_exhausted": 4
+    },
+    "31": {
+      "candidates": 21554,
+      "generated": 0,
+      "native_no_mate_or_unknown": 4791,
+      "native_mate": 9838,
+      "native_short_mate": 9836,
+      "invalid_or_few_checks": 5783,
+      "rejected:invalid inventory": 1141,
+      "proof_budget_exhausted": 2
     },
     "17": {
-      "candidates": 1416,
+      "candidates": 21796,
       "generated": 0,
-      "native_no_mate_or_unknown": 311,
-      "native_mate": 639,
-      "search_rejected": 681,
-      "invalid_or_few_checks": 375
+      "native_mate": 9480,
+      "native_short_mate": 9447,
+      "invalid_or_few_checks": 6102,
+      "native_no_mate_or_unknown": 4885,
+      "rejected:invalid inventory": 1329,
+      "proof_budget_exhausted": 32,
+      "strict_proof_failed": 1
     },
     "21": {
-      "candidates": 994,
+      "candidates": 13861,
       "generated": 0,
-      "invalid_or_few_checks": 172,
-      "native_mate": 632,
-      "search_rejected": 613,
-      "native_no_mate_or_unknown": 190
+      "native_no_mate_or_unknown": 2340,
+      "native_mate": 8914,
+      "native_short_mate": 8914,
+      "invalid_or_few_checks": 2607
+    },
+    "25": {
+      "candidates": 20547,
+      "generated": 0,
+      "native_mate": 9353,
+      "native_short_mate": 9350,
+      "native_no_mate_or_unknown": 4638,
+      "invalid_or_few_checks": 5519,
+      "rejected:invalid inventory": 1036,
+      "proof_budget_exhausted": 3
+    },
+    "29": {
+      "candidates": 20981,
+      "generated": 0,
+      "invalid_or_few_checks": 5574,
+      "native_no_mate_or_unknown": 4773,
+      "native_mate": 9534,
+      "native_short_mate": 9534,
+      "rejected:invalid inventory": 1100
     }
   },
-  "verified_new": {
-    "11": 1
-  },
+  "verified_new": {},
   "check_rejected": {},
   "catalog_counts": {
     "11": 1
