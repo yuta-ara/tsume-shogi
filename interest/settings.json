@@ -1,5 +1,5 @@
 {
- "version":"2.0", "threshold":60,
+ "version":"2.1", "threshold":60,
  "axes":{"base":50,"T":25,"D":15,"C":20,"F":10,"M":-45,"E":-15},
  "choice":[2,2,2,1,1,1], "natural":0.43, "similarity":0.77,
  "normalize":{"mode":"linear","tactics":4.4,"kinds":5,"depth":3,"choices":4,"same":3,"direction":3,"ngram":0.26},
@@ -7,5 +7,5 @@
  "cap":2, "exchange_factor":0.12, "limited_bonus":0.65,
  "innovation":{"delay":0.21,"release":0.15,"break":0.22},
  "model":"mechanism",
- "calibration":{"relative":0.6,"center":78,"scale":10,"min_spread":4,"contrast":0.92}
+ "calibration":{"relative":0.78,"center":78,"scale":10,"min_spread":4,"contrast":0.92}
 }

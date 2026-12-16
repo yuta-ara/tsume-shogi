@@ -122,5 +122,5 @@ def rate(f,cfg,version):
                 points=parts,technique_credit=points,raw=round(cfg['axes']['base']+sum(parts.values()),5),
                 six=six,initial=initial_score,additive=f['additive'],counts=f['counts'],
                 repeat=m['M04']['repeat'],effective=m['M04']['L'],mono=m['M09']['max'],
-                variety=m['D06']['types'],novelty=[len(m['X01']),len(m['X02']),len(m['X03'])],
+                variety=m['D06']['types'],exchanges=len(m['M08']),fixed=m['M05']['max'],novelty=[len(m['X01']),len(m['X02']),len(m['X03'])],
                 search=Counter(t[9] for t in f['track']),defenses=Counter(v[3] for v in m['C04']))

@@ -64,8 +64,10 @@ jobs:
         run: |
           stage=$STAGE
           if [ "$stage" = evaluate ]; then stage=all; fi
+          python interest/tests.py
           python interest/run.py "$stage"
           if [ "$stage" = all ] || [ "$stage" = select ]; then
+            node interest/audit.cjs
             bash "$RUNNER_TEMP/save" .interest data/selected
           else
             bash "$RUNNER_TEMP/save" .interest

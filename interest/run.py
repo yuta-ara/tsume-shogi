@@ -57,6 +57,9 @@ def export(rows,refs,cfg,version,source_map,summary_data):
         sample['low',r['plies']]=r['id']
         for key,count in r['counts'].items():
             if count:sample.setdefault((key,'high'),r['id'])
+        if r['fixed']>=3:sample[('slider',r['plies'])]=r['id']
+        if r['counts']['T06'] and r['counts']['T01']-r['exchanges']>=2:
+            sample.setdefault(('rich',r['plies']),r['id'])
         if r['repeat']>=.35:sample.setdefault(('repeated',r['plies']),r['id'])
         if r['repeat']>=.35 and r['axes']['M']<.25:sample.setdefault(('progress',r['plies']),r['id'])
     chosen=set(sample.values())
@@ -97,6 +100,10 @@ def export(rows,refs,cfg,version,source_map,summary_data):
     write(GAME/'review.json',dump(sorted(review,key=lambda r:r['rank'])))
     write(GAME/'report.json',(json.dumps(summary_data,ensure_ascii=False,indent=2)+'\n').encode())
     write(GAME/'manifest.json',dump(manifest))
+    # Stale public batches only. Evidence and source catalogs are never removed.
+    live={b['file'] for g in manifest['groups'] for b in g['batches']}
+    for old in GAME.glob('ply*-????????????????.json'):
+        if old.name not in live:old.unlink()
     print('published',len(games),'review',len(review))
 
 
@@ -122,7 +129,10 @@ def main(a):
             raise ValueError('stale scores, run score first')
         refs=state['refs']
         rows=[]
-        for f in state['files']:rows.extend(unpack(ROOT/'ranks'/f,version))
+        for f,digest in state['files']:
+            chunk=ROOT/'ranks'/f
+            if sha(chunk.read_bytes())!=digest:raise ValueError('interrupted ranking, rerun score')
+            rows.extend(unpack(chunk,version))
     else:
         rows=[]
         for name,path,_ in inputs:
@@ -135,7 +145,7 @@ def main(a):
         for i in range(0,len(rows),2000):
             f=f'{i//2000:05}.gz'
             pack(ROOT/'ranks'/f,version,rows[i:i+2000])
-            files.append(f)
+            files.append([f,sha((ROOT/'ranks'/f).read_bytes())])
         write(ROOT/'ranking.json',dump(dict(version=version,refs=refs,inputs=[sha(p.read_bytes()) for _,p,_ in inputs],files=files)))
     result=summary(rows,cfg,read_reviews(a.labels))
     result.update(version=version,settings=cfg,refs=refs,light_only=a.light_only)

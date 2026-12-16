@@ -77,9 +77,18 @@ def summary(rows,cfg,labels):
     out['human']=human(rows,labels)
     out['frequency']={t:sum(r['counts'][t]>0 for r in rows) for t in rows[0]['counts']}
     out['examples']={n:[[r['id'],r['score'],r['variety'],round(r['repeat'],3),r['effective']] for r in (v[0],v[-1])] for n,v in sorted(by_n.items())}
+    out['with_simple_exchange']=sum(r['exchanges']>0 for r in rows)
+    out['with_innovation']=[sum(r['novelty'][i]>0 for r in rows) for i in range(3)]
     out['models']={}
+    reference={}
+    for k,v in by_n.items():
+        c=median(r['raw'] for r in v)
+        reference[k]=(c,max(4.,1.4826*median(abs(r['raw']-c) for r in v)))
+    for r in rows:
+        r['mixed40']=calibrated(r['raw'],*reference[r['plies']],dict(cfg['calibration'],relative=.60))
+
     # Matched comparison at the same length. No labels are inferred from the score.
-    for field in ('additive','initial','six','raw','score'):
+    for field in ('additive','initial','six','raw','mixed40','score'):
         values=[r[field] for r in rows]
         diffs=[]
         for n,group in by_n.items():
@@ -90,6 +99,15 @@ def summary(rows,cfg,labels):
         out['models'][field]=dict(length_rho=rho([r['plies'] for r in rows],values),
             at_ceiling=sum(x>=100 for x in values),at_floor=sum(x<=0 for x in values),
             same_length_gap=avg(v[-1] for v in diffs),contrasts=sorted(diffs))
+    # Within-length pair comparisons independent of compression labels.
+    for field in ('mixed40','score'):
+        d=[]
+        for n,group in sorted(by_n.items()):
+            lo=[r[field] for r in group if r['fixed']>=3 and not r['counts']['T06']]
+            hi=[r[field] for r in group if r['fixed']==0 and r['counts']['T06'] and
+                r['counts']['T01']-r['exchanges']>=2]
+            if len(lo)>=5 and len(hi)>=5:d.append([n,len(lo),len(hi),round(mean(hi)-mean(lo),2)])
+        out['models'][field].update(fixed_vs_rich=d,fixed_gap=avg(x[-1] for x in d))
     for field in ('search','defenses'):
         c=Counter()
         for r in rows:c.update(r[field])

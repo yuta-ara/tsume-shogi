@@ -100,11 +100,12 @@ def T10(es,i):return 'double' in es[i]['modes']
 def T11(es,i):
     if not es[i]['kingdir'] or i+1==len(es):return False
     e,f=es[i:i+2]
-    # The next checker did not attack the old king from its new square:
-    # a different direction/range is necessary here, plus a concrete tactic.
-    changed=direction(f['where'],e['king'])!=f['direction'] or distance(f['where'],e['king'])!=distance(f['where'],f['king'])
-    return changed and (T09(es,i+1) or T06(es,i+1) or T01(es,i+1)
-                        or (T01(es,i) and T13(es,i+1) and (f['blocked'] or f['defense']=='mate')))
+    # Observable consequence of the lure: close the return square, or
+    # force a king capture into a different checker's tactical continuation.
+    closed=e['king'] in f['blocked']
+    capture=e['taken'] and T13(es,i+1) and e['defense']=='king_take'
+    return (closed or capture) and (T09(es,i+1) or T06(es,i+1) or T01(es,i+1)
+            or T07(es,i+1) or f['defense']=='mate' or T10(es,i+1))
 def T12(es,i):return es[i]['reuse'] is not None
 def T13(es,i):return i>0 and es[i]['focus']!=es[i-1]['focus']
 def T14(es,i):
@@ -171,6 +172,9 @@ def analyze(es,cfg):
         cycles.append([a,b,p,progress])
         for i in range(a,b):mono[i]=1-relief
     same_support=[False]+[chain(e,f) for e,f in zip(es,es[1:])]
+    # A single shared ray between two unrelated checks is weak evidence.
+    for a,size in spans(same_support):
+        if size==1 and es[a-1]['focus']!=es[a]['focus']:same_support[a]=False
     directions=[e['kingdir'] for e in es if e['kingdir']]
     straight=spans([e['kingdir'] for e in es])
     forced=spans([e['nchecks']==1 for e in es])
@@ -201,7 +205,7 @@ def analyze(es,cfg):
     m={
       'M01':dict(max=max(lengths),average=mean(lengths),share=sum(l for l in lengths if l>1)/n,
                  excess=sum(l-1 for l in lengths)/n,runs=run),
-      'M02':dict(symbols=ids,exact=1-exact/n,near=1-L/n),
+      'M02':dict(symbols=ids,patterns=list(unique),exact=1-exact/n,near=1-L/n),
       'M03':cycles,'M04':dict(N=n,L=L,ratio=L/n,repeat=1-L/n,adjusted=(n-L-credit)/n),
       'M05':dict(indices=[i for i,v in enumerate(same_support) if v],max=longest(spans(same_support))),
       'M06':dict(histogram=sorted(Counter(directions).items()),turns=sum(a!=b for a,b in zip(directions,directions[1:])),
