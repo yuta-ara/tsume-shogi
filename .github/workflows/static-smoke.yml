@@ -2,7 +2,7 @@ name: Static game smoke
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tsume-audio.js', 'tests/engine.cjs', 'tests/audit-long.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tsume-audio.js', 'tsume-progress.js', 'tests/progress.cjs', 'tests/engine.cjs', 'tests/audit-long.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +57,8 @@ jobs:
           node --check tsume-engine.js
           node --check tsume-worker.js
           node --check tsume-audio.js
+          node --check tsume-progress.js
+          node tests/progress.cjs
           node tests/engine.cjs
           node tests/audit-long.cjs
           node interest/audit.cjs
@@ -194,6 +196,31 @@ jobs:
             }
             assert(await page.evaluate(n=>played===n && ended && solved===1,longest));
             console.log('PASS:',longest,'plies including all automatic replies, hint and solution');
+            // Persistence and game mode checks.
+            await page.locator('#favorite').click();
+            assert.equal(await page.locator('#favorite').getAttribute('aria-pressed'),'true');
+            assert(await page.evaluate(()=>GP.totals(progress).favorites>0));
+            await page.click('#home');
+            await page.waitForFunction(()=>!loading&&!!problem);
+            await page.click('[data-mode="favorites"]');
+            await page.waitForFunction(()=>gameMode==='favorites'&&document.querySelector('#lobby').hidden);
+            assert(await page.evaluate(()=>!!progress.favorites[problem.id]));
+            await page.click('#home');
+            await page.waitForFunction(()=>!loading&&!!problem);
+            await page.click('[data-mode="sprint"]');
+            await page.waitForFunction(()=>gameMode==='sprint'&&round&&!loading);
+            assert(await page.evaluate(()=>round.deadline>Date.now()&&problem.plies<=7));
+            await page.evaluate(()=>{round.deadline=Date.now()-1});
+            await page.waitForFunction(()=>document.querySelector('#result-dialog').open);
+            await page.click('#result-home');
+            await page.waitForFunction(()=>!loading&&!!problem);
+            await page.click('[data-mode="boss"]');
+            await page.waitForFunction(()=>gameMode==='boss'&&round&&!loading);
+            assert(await page.evaluate(()=>round.queue.every((p,i,a)=>!i||a[i-1].plies<p.plies)));
+            await page.click('#exit-challenge');
+            await page.waitForFunction(()=>document.querySelector('#result-dialog').open);
+            await page.click('#result-home');
+            await page.waitForFunction(()=>!loading&&!!problem);
             await page.goto('http://localhost:8000/?legacy=1');
             await page.waitForFunction(()=>!loading && !!problem);
             assert(await page.evaluate(()=>manifest.total>=52502));

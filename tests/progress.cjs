@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+require('../tsume-progress.js');const G=globalThis.TsumeProgress;
+const p=(id,n,plies=3)=>({id,sfen:'9/9/9/9/9/9/9/9/9 b - 1',pv:Array(plies).fill('1a1b'),plies,solver_nodes_proof:n});
+const s=G.blank(),a=p('a',100),b=p('b',10000),c=p('c',1000000,5);
+assert(G.difficulty(a)<G.difficulty(b));assert(G.difficulty(b)<G.difficulty(c));assert.equal(G.difficulty({}),null);
+G.record(s,a,'skip');G.record(s,a,'win');assert.deepEqual(G.totals(s),{seen:1,correct:0,mastered:1,review:0,favorites:0});
+const rate=s.rating;G.record(s,b,'win',true);assert(s.rating>rate);const next=s.rating;G.record(s,b,'win',true);assert.equal(s.rating,next);
+G.record(s,a,'win',true);assert.equal(s.rating,next);
+assert.deepEqual(G.ordered([a,c,b],'power',s).map(p=>p.id),['c','b','a']);
+assert.equal(G.ordered([a,c],'random',s)[0].id,'c');
+const streak=G.challengePool([a,b,c],'streak',1000);assert(streak.every((p,i)=>!i||G.power(streak[i-1])<=G.power(p)));
+assert.equal(G.challengePool([a,b,c],'boss',1000).length,2);
+const store={v:null,getItem(){return this.v},setItem(k,v){this.v=v}};assert(G.write(store,s));assert.deepEqual(G.read(store),s);

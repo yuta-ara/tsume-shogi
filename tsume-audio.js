@@ -4,7 +4,7 @@
 const hz=n=>440*Math.pow(2,(n-69)/12);
 function create(){
  let ctx=null,master=null,music=null,sfx=null,noiseBuffer=null,timer=null,nextTime=0,scene='lobby',mode='all',unlocked=false,visible=true;
- let trackIndex=-1,track=null,trackStep=0;
+ let trackIndex=-1,track=null,trackStep=0,musicVolume=.7,sfxVolume=.85;
  const tracks=[
  {name:'闘魂点火',bpm:150,roots:[40,40,43,38,40,45,43,38],motif:[12,null,15,17,19,17,15,null],beat:0},
  {name:'雷鳴の一手',bpm:164,roots:[38,38,41,43,38,45,46,43],motif:[12,12,19,null,17,15,14,15],beat:1},
@@ -18,7 +18,7 @@ function create(){
  function make(){
   const AC=root.AudioContext||root.webkitAudioContext;if(!AC)return false;
   ctx=new AC();master=ctx.createGain();music=ctx.createGain();sfx=ctx.createGain();
-  master.gain.value=.75;music.gain.value=.37;sfx.gain.value=.65;
+  master.gain.value=.75;music.gain.value=.37*musicVolume;sfx.gain.value=.65*sfxVolume;
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-13;comp.ratio.value=5;
   music.connect(master);sfx.connect(master);master.connect(comp);comp.connect(ctx.destination);
   noiseBuffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.45),ctx.sampleRate);
@@ -65,8 +65,8 @@ function create(){
  }
  function update(){
   stopLoop();if(!ctx)return;
-  const t=ctx.currentTime;music.gain.cancelScheduledValues(t);music.gain.setTargetAtTime(mode==='all'&&visible?.37:0,t,.035);
-  sfx.gain.cancelScheduledValues(t);sfx.gain.setTargetAtTime(mode!=='off'&&visible?.65:0,t,.025);
+  const t=ctx.currentTime;music.gain.cancelScheduledValues(t);music.gain.setTargetAtTime(mode==='all'&&visible?.37*musicVolume:0,t,.035);
+  sfx.gain.cancelScheduledValues(t);sfx.gain.setTargetAtTime(mode!=='off'&&visible?.65*sfxVolume:0,t,.025);
   if(ready()&&mode==='all'){nextTime=t+.045;schedule();timer=root.setInterval(schedule,60);}
  }
  function unlock(){
@@ -101,11 +101,12 @@ function create(){
     tone(t,k==='next'?300:620,.14,.075,'triangle',sfx,k==='next'?650:260);
    }else if(k==='select'){tone(t,880,.035,.045,'sine')}
    if((k==='win'||k==='fail')&&mode==='all'){
-    music.gain.cancelScheduledValues(t);music.gain.setTargetAtTime(.065,t,.025);music.gain.setTargetAtTime(.37,t+.78,.17);
+    music.gain.cancelScheduledValues(t);music.gain.setTargetAtTime(.065*musicVolume,t,.025);music.gain.setTargetAtTime(.37*musicVolume,t+.78,.17);
    }
   }catch{}
  }
- return {unlock,setMode,setScene,setVisible,effect,get trackName(){return track?.name||''},get mode(){return mode},get active(){return ready()}};
+ function setVolumes(m,s){musicVolume=Math.max(0,Math.min(1,m));sfxVolume=Math.max(0,Math.min(1,s));update()}
+ return {unlock,setMode,setScene,setVisible,setVolumes,effect,get trackName(){return track?.name||''},get mode(){return mode},get active(){return ready()}};
 }
 root.TsumeAudio=create();
 })(typeof window!=='undefined'?window:globalThis);

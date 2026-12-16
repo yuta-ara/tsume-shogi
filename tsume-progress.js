@@ -1,0 +1,15 @@
+(function(root){
+'use strict';
+const KEY='tsume-progress-v124',blank=()=>({version:1,records:{},favorites:{},rating:1000,best:{streak:0,sprint:0,boss:0},resume:null,volume:{music:70,sfx:85},tutorial:false});
+const power=p=>{const n=p?.solver_nodes_proof??p?.solver_nodes;return Number.isFinite(n)&&n>=0?n:null};
+const difficulty=p=>power(p)===null?null:Math.max(400,Math.min(3000,Math.round(400+220*Math.log10(1+power(p)))));
+const snapshot=p=>({id:String(p.id),sfen:p.sfen,pv:[...p.pv],plies:p.plies,solver_nodes_proof:p.solver_nodes_proof,solver_nodes:p.solver_nodes,interest_score:p.interest_score,verification:{status:'verified'}});
+function read(storage){try{const x=JSON.parse(storage.getItem(KEY));if(x?.version===1&&x.records&&x.favorites)return {...blank(),...x}}catch{}return blank()}
+function write(storage,s){try{storage.setItem(KEY,JSON.stringify(s));return true}catch{return false}}
+function record(s,p,result,ranked=false){if(!p?.id||!Array.isArray(p.pv)||p.pv.length!==p.plies)return 0;const id=String(p.id),old=s.records[id],r=old||{p:snapshot(p),first:result,solved:false,tries:0};r.tries++;r.last=result;r.time=Date.now();if(result==='win')r.solved=true;s.records[id]=r;let delta=0;const d=difficulty(p);if(ranked&&!old&&d!==null){const expected=1/(1+10**((d-s.rating)/400));const next=Math.max(100,Math.round(s.rating+32*((result==='win'?1:0)-expected)));delta=next-s.rating;s.rating=next}return delta}
+function totals(s){const rows=Object.values(s.records);return {seen:rows.length,correct:rows.filter(r=>r.first==='win').length,mastered:rows.filter(r=>r.solved).length,review:rows.filter(r=>!r.solved).length,favorites:Object.keys(s.favorites).length}}
+function shuffle(rows,random=Math.random){const out=rows.slice();for(let i=out.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[out[i],out[j]]=[out[j],out[i]]}return out}
+function ordered(rows,sort,s){if(sort==='random')return shuffle(rows).sort((a,b)=>Number(!!s.records[a.id]?.solved)-Number(!!s.records[b.id]?.solved));const v=p=>sort==='interest'?(p.interest_score??-1):(power(p)??-1);return rows.slice().sort((a,b)=>v(b)-v(a)||String(a.id).localeCompare(String(b.id)))}
+function challengePool(rows,mode,rating){const measured=rows.filter(p=>power(p)!==null).sort((a,b)=>power(a)-power(b));if(mode==='boss'){const lengths=[...new Set(measured.map(p=>p.plies))].sort((a,b)=>a-b),stage=lengths.filter(n=>n<=15),longest=lengths.at(-1);if(longest>15)stage.push(longest);return stage.map((n,i)=>{const v=measured.filter(p=>p.plies===n);return v[Math.floor((v.length-1)*Math.min(.9,.35+i*.09))]})}if(mode==='sprint')return shuffle(measured.filter(p=>p.plies<=7));if(mode==='ranked')return shuffle(measured.filter(p=>p.plies<=15)).sort((a,b)=>Math.abs(difficulty(a)-rating)-Math.abs(difficulty(b)-rating));if(mode==='streak')return shuffle(measured.filter(p=>p.plies<=15)).sort((a,b)=>power(a)-power(b));return measured}
+root.TsumeProgress={KEY,blank,read,write,power,difficulty,snapshot,record,totals,shuffle,ordered,challengePool};
+})(typeof window!=='undefined'?window:globalThis);
