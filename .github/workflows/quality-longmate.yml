@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: Proposal slots per bounded run
+        description: Low-score reference seeds per bounded run
         type: number
-        default: 1024
+        default: 256
 permissions:
   contents: write
 concurrency:
@@ -47,7 +47,9 @@ jobs:
         with:
           repository: hnakada123/ShogiBoardQ
           ref: 9403424c70576de5825015c793e708552f4147cc
-          sparse-checkout: data/tsumeshogi
+          sparse-checkout: |
+            data/tsumeshogi
+            LICENSE
           path: upstream
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -67,10 +69,10 @@ jobs:
       - name: Stages 1–3 · generate, extract and verify
         if: steps.baseline.outputs.complete != 'true'
         env:
-          LIMIT: ${{ inputs.limit || 1024 }}
+          LIMIT: ${{ inputs.limit || 256 }}
         run: |
-          python longmate/run.py generate --batch "quality-$GITHUB_RUN_ID" --limit "$LIMIT"
-          python longmate/run.py extract --batch "quality-$GITHUB_RUN_ID" --minimum 11
+          python longmate/short_seed.py collect
+          python longmate/short_seed.py mine --limit "$LIMIT"
           python longmate/run.py verify --keep-work
           # Maintain the legacy scores independently, but do not publish unfiltered results to the game.
           python longmate/run.py score
@@ -79,7 +81,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A -- .longmate/v2
+          git add -A -- .longmate/v2 .longmate/seedbank
           if ! git diff --cached --quiet; then
             git commit -m "Longmate quality evidence · $GITHUB_RUN_ID"
             git push origin HEAD:main
