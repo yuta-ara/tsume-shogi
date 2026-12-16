@@ -50,8 +50,12 @@ def merge(src):
     final=sorted(ordinary+experts,key=lambda r:(-r["interest_score"],r["id"]))
     target=ROOT
     if final:clean_split(final,target)
-    if experts:clean_split(experts,target/"expert")
+    # Expert puzzles are already included in the main catalog.
+    import shutil
+    if (target/"expert").exists(): shutil.rmtree(target/"expert")
     emit(target/"report.json",{"completed_partitions":completed,"accepted":dict(Counter(r["plies"] for r in final)),"expert_accepted":dict(Counter(r["plies"] for r in experts)),"total":len(final),"scan_complete":len(reports)==10 and all(r.get("scan_complete",False) for r in reports.values()),"remaining_graph_pairs":sum(r.get("remaining_graph_pairs",0) for r in reports.values()),"reports":reports})
+    if len(reports)==10 and all(r.get("scan_complete",False) for r in reports.values()):
+        shutil.rmtree(ROOT/"bucket-checkpoints",ignore_errors=True)
     print("PARALLEL RESULT",len(final),len(experts),completed)
 
 if __name__=="__main__":
