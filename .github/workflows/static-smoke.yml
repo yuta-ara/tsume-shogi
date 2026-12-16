@@ -2,7 +2,7 @@ name: Static game smoke
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tests/engine.cjs', 'tests/audit-long.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
+    paths: ['index.html', 'tsume-engine.js', 'tsume-worker.js', 'tsume-audio.js', 'tests/engine.cjs', 'tests/audit-long.cjs', 'data/**', 'split_puzzles.py', '.github/workflows/static-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,6 +56,7 @@ jobs:
           node --check /tmp/game.js
           node --check tsume-engine.js
           node --check tsume-worker.js
+          node --check tsume-audio.js
           node tests/engine.cjs
           node tests/audit-long.cjs
           node interest/audit.cjs
@@ -90,17 +91,19 @@ jobs:
             await page.waitForFunction(()=>!loading&&!!problem);
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
-            await page.click('#answer');
+            const boardStyle=()=>page.evaluate(()=>{const b=document.querySelector('#board'),p=b.querySelector('.piece'),h=document.querySelector('.hand'),r=b.getBoundingClientRect(),hr=h.getBoundingClientRect(),s=getComputedStyle(p),bs=getComputedStyle(b);return {x:r.x,y:r.y,w:r.width,h:r.height,handY:hr.y,handHeight:hr.height,font:s.fontSize,piece:s.backgroundImage,clip:s.clipPath,color:s.color,board:bs.backgroundImage,border:bs.borderTopColor}});
+            const swipe=async(direction)=>{const r=await page.locator('#board').boundingBox();const x=r.x+r.width*.5,y1=r.y+r.height*(direction==='up'?.8:.2),y2=r.y+r.height*(direction==='up'?.2:.8);await page.mouse.move(x,y1);await page.mouse.down();await page.mouse.move(x,y2,{steps:8});await page.mouse.up()};
+            const beforeStyle=await boardStyle();
+            await swipe('down');
+            assert.equal(await page.evaluate(()=>answerOpen),true);
+            assert.deepEqual(await boardStyle(),beforeStyle);
             const answerBoard=await page.locator('#board').boundingBox();
             await page.mouse.click(answerBoard.x+answerBoard.width*.8,answerBoard.y+answerBoard.height*.5);
             assert.equal(await page.evaluate(()=>answerIndex),1);
             await page.mouse.click(answerBoard.x+answerBoard.width*.2,answerBoard.y+answerBoard.height*.5);
             assert.equal(await page.evaluate(()=>answerIndex),0);
             const answerProblem=await page.evaluate(()=>problem.id);
-            await page.mouse.move(answerBoard.x+answerBoard.width*.2,answerBoard.y+answerBoard.height*.5);
-            await page.mouse.down();
-            await page.mouse.move(answerBoard.x+answerBoard.width*.8,answerBoard.y+answerBoard.height*.5,{steps:6});
-            await page.mouse.up();
+            await swipe('up');
             assert.equal(await page.evaluate(()=>answerOpen),false);
             assert.notEqual(await page.evaluate(()=>problem.id),answerProblem);
             await page.click('#answer');
@@ -130,6 +133,16 @@ jobs:
             await page.setViewportSize({width:320,height:650});
             const geo=await page.evaluate(()=>{const b=document.querySelector('#board').getBoundingClientRect(),cells=[...document.querySelectorAll('.cell')].map(e=>e.getBoundingClientRect());return {w:b.width,h:b.height,overflow:document.documentElement.scrollWidth>innerWidth,cells:cells.length,row:cells[9].top-cells[0].top,col:cells[1].left-cells[0].left}});
             assert.equal(geo.cells,81);assert(!geo.overflow);assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));assert(await page.locator('#swipe-guide').isVisible());assert(Math.abs(geo.w-geo.h)<2);assert(Math.abs(geo.row-geo.col)<2);
+            for(const size of [{width:320,height:650},{width:375,height:667},{width:390,height:844},{width:430,height:932}]){
+              await page.setViewportSize(size);
+              const initial=await boardStyle();
+              await swipe('down');
+              assert.equal(await page.evaluate(()=>answerOpen),true);
+              assert.deepEqual(await boardStyle(),initial);
+              assert(await page.evaluate(()=>{const r=document.querySelector('#swipe-guide').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}));
+              await page.click('#answer-close');
+              assert.deepEqual(await boardStyle(),initial);
+            }
             await page.setViewportSize({width:390,height:844});
             // A position with its puzzle tree deliberately removed: gameplay must still work.
             await page.evaluate(()=>{
@@ -153,12 +166,13 @@ jobs:
             assert.equal(await page.evaluate(()=>shown),beforeTimeout);
             assert.match(await page.locator('#status').textContent(),/探索上限/);
             assert.equal(await page.locator('#retry').isEnabled(),true);
-            const beforeNav=await page.evaluate(()=>index);const board=await page.locator('#board').boundingBox();
-            await page.mouse.move(board.x+board.width*.2,board.y+board.height*.5);await page.mouse.down();await page.mouse.move(board.x+board.width*.8,board.y+board.height*.5,{steps:6});await page.mouse.up();
+            const beforeNav=await page.evaluate(()=>index);await swipe('up');
             assert.equal(await page.evaluate(()=>index),(beforeNav+1)%await page.evaluate(()=>pool.length));
             const nextIndex=await page.evaluate(()=>index);
-            await page.mouse.move(board.x+board.width*.8,board.y+board.height*.5);await page.mouse.down();await page.mouse.move(board.x+board.width*.2,board.y+board.height*.5,{steps:6});await page.mouse.up();
-            assert.equal(await page.evaluate(()=>index),nextIndex);assert(await page.evaluate(()=>shown===problem.sfen&&played===0));
+            await swipe('down');
+            assert.equal(await page.evaluate(()=>index),nextIndex);
+            assert(await page.evaluate(()=>answerOpen&&shown===problem.sfen&&answerIndex===0));
+            await page.click('#answer-close');
             // Long compact PV. Exercise the exact same UI used on phones.
             await page.reload();
             await page.waitForFunction(()=>!loading && !!problem);
