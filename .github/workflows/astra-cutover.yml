@@ -1,0 +1,33 @@
+name: Astra cutover · pause exploration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/astra-cutover.yml']
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  pause:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Pause exploration only; preserve Pages and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for workflow in 456424651 456525482 456431628 456516426; do
+            gh api --method PUT "repos/$GH_REPO/actions/workflows/$workflow/disable"
+          done
+          for workflow in 456424651 456525482 456431628 456516426; do
+            for id in $(gh api --paginate "repos/$GH_REPO/actions/workflows/$workflow/runs?per_page=100" --jq '.workflow_runs[] | select(.status != "completed") | .id'); do
+              echo "Cancelling exploration run $id"
+              if ! gh run cancel "$id" --repo "$GH_REPO"; then
+                test "$(gh api "repos/$GH_REPO/actions/runs/$id" --jq .status)" = completed
+              fi
+            done
+          done
+          echo "Exploration pause requested. Saved commits are preserved." >> "$GITHUB_STEP_SUMMARY"
