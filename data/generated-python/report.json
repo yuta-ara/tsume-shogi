@@ -1,0 +1,53 @@
+{
+  "seed": 49713515142,
+  "generation": {
+    "1": {
+      "candidates": 985,
+      "generated": 3,
+      "search_rejected": 1
+    },
+    "3": {
+      "candidates": 3857,
+      "generated": 3,
+      "search_rejected": 3
+    },
+    "5": {
+      "candidates": 7658,
+      "generated": 1,
+      "search_rejected": 39
+    },
+    "7": {
+      "candidates": 2367,
+      "generated": 0,
+      "search_rejected": 189
+    },
+    "9": {
+      "candidates": 1452,
+      "generated": 0,
+      "search_rejected": 263
+    },
+    "11": {
+      "candidates": 1318,
+      "generated": 0,
+      "search_rejected": 293
+    },
+    "13": {
+      "candidates": 1115,
+      "generated": 0,
+      "search_rejected": 313
+    }
+  },
+  "verified_new": {
+    "1": 3,
+    "3": 3,
+    "5": 1
+  },
+  "check_rejected": {},
+  "catalog_counts": {
+    "1": 3,
+    "3": 3,
+    "5": 1
+  },
+  "total": 7,
+  "limits": "Bounded mate search; alternatives up to +2 plies; no complete proof of arbitrarily long alternate mates or all aesthetic criteria."
+}
