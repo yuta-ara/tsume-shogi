@@ -162,22 +162,23 @@ jobs:
             await page.reload();
             await page.waitForFunction(()=>!loading && !!problem);
             await page.click('#start');
-            await page.selectOption('#mate-select','61');
-            await page.waitForFunction(()=>!loading && problem?.plies===61);
+            const longest=await page.evaluate(()=>Math.max(...groups().map(g=>g.plies)));
+            await page.selectOption('#mate-select',String(longest));
+            await page.waitForFunction(n=>!loading && problem?.plies===n,longest);
             await page.click('#answer');
-            assert.equal(await page.evaluate(()=>answerFrames.length),62);
+            assert.equal(await page.evaluate(()=>answerFrames.length),longest+1);
             await page.click('#answer-close');
             await page.click('#hint');
             assert(await page.evaluate(()=>selected===problem.pv[0].slice(0,2)));
-            for(let i=0;i<61;i+=2){
+            for(let i=0;i<longest;i+=2){
               await page.evaluate(i=>{
                 if(!legalNow.includes(problem.pv[i]))throw Error('unplayable at '+i);
                 play(problem.pv[i]);
               },i);
               await page.waitForFunction(()=>!busy);
             }
-            assert(await page.evaluate(()=>played===61 && ended && solved===1));
-            console.log('PASS: 61 plies including all automatic replies, hint and solution');
+            assert(await page.evaluate(n=>played===n && ended && solved===1,longest));
+            console.log('PASS:',longest,'plies including all automatic replies, hint and solution');
             assert.deepEqual(errors,[]);
             console.log('PASS: dropdown, 81 squares, answer replay, automatic defense and mate');
           } finally {await browser.close()}

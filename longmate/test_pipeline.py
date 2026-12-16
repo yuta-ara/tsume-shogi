@@ -15,7 +15,7 @@ from store import CONFIG, DATA, ROOT, Store, catalog, digest, encode
 def evidence():
     old = {r['id']: r for r in catalog()}
     db = Store()
-    assert db.meta['import']['verified'] == len(old)
+    assert db.meta['import']['verified'] <= len(db.table('verified'))
     assert len(old) <= len(db.table('verified'))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

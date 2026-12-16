@@ -1,14 +1,14 @@
 name: Long mates · independent stages
 on:
   push:
-    branches: [longmate-pipeline-v2]
-    paths: ['longmate/**', '.github/workflows/generate-original.yml']
+    branches: [main]
+    paths: ['.github/workflows/generate-original.yml']
   workflow_dispatch:
     inputs:
       stage:
         type: choice
         required: true
-        options: [generate, extract, verify, score, publish, all, compact, migrate]
+        options: [generate, extract, verify, score, publish, all, compact, migrate, independence, test]
       batch:
         description: 'Generation request ID. Reuse to resume, leave blank for a fresh run.'
         type: string
@@ -41,7 +41,7 @@ jobs:
       release: ${{ steps.save.outputs.release }}
       sha: ${{ steps.save.outputs.sha }}
     env:
-      STAGE: ${{ inputs.stage || 'trial' }}
+      STAGE: ${{ inputs.stage || 'independence' }}
       BATCH: ${{ inputs.batch || github.run_id }}
       LIMIT: ${{ inputs.limit || 12 }}
       RETRY: ${{ inputs.retry }}
@@ -54,11 +54,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Run score and publish separately without Shidare or upstream
+        if: env.STAGE == 'independence'
+        run: |
+          test ! -e ./check && test ! -e ./material && test ! -d upstream
+          cp -a .longmate/v2 "$RUNNER_TEMP/isolated"
+          python -S longmate/run.py score --state "$RUNNER_TEMP/isolated" --rescore
+          python -S longmate/run.py publish --state "$RUNNER_TEMP/isolated" --output "$RUNNER_TEMP/rebuilt"
+          python -S - <<'PY'
+          import json, os
+          from pathlib import Path
+          old=Path('data/longmate')
+          new=Path(os.environ['RUNNER_TEMP'])/'rebuilt'
+          manifest=json.loads((old/'manifest.json').read_bytes())
+          for name in ['manifest.json','report.json']+[b['file'] for g in manifest['groups'] for b in g['batches']]:
+              assert (new/name).read_bytes()==(old/name).read_bytes(),name
+          print('PASS identical independent rebuild',manifest['total'])
+          PY
       - name: Import previous verification evidence once
-        if: env.STAGE == 'trial' || env.STAGE == 'migrate'
+        if: env.STAGE == 'migrate'
         run: python -S longmate/run.py migrate
       - uses: actions/checkout@v4
-        if: contains(fromJSON('["generate","all","trial"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
+        if: contains(fromJSON('["generate","all","test"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
         with:
           repository: hnakada123/ShogiBoardQ
           ref: 9403424c70576de5825015c793e708552f4147cc
@@ -66,30 +83,30 @@ jobs:
           path: upstream
           persist-credentials: false
       - name: Install diagram editing library only for diagram operations
-        if: contains(fromJSON('["generate","extract","all","trial"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
+        if: contains(fromJSON('["generate","extract","all","test"]'), env.STAGE) || (env.STAGE == 'verify' && inputs.retry)
         run: python -m pip install python-shogi==1.2.2
       - uses: actions/checkout@v4
-        if: contains(fromJSON('["generate","verify","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["generate","verify","all","test"]'), env.STAGE)
         with:
           repository: hnakada123/Shidare
           ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
           path: shidare
           persist-credentials: false
       - name: Build requested Shidare adapter
-        if: contains(fromJSON('["generate","verify","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["generate","verify","all","test"]'), env.STAGE)
         run: |
           target="$STAGE"
-          if [ "$target" = trial ]; then target=all; fi
+          if [ "$target" = test ]; then target=all; fi
           bash longmate/build.sh shidare "$target"
           if [ -f check ]; then python longmate/test_proof.py; fi
       - name: Integration test in isolated storage
-        if: env.STAGE == 'trial'
+        if: env.STAGE == 'test'
         run: python longmate/test_pipeline.py upstream
       - name: 1 · Generate only
-        if: contains(fromJSON('["generate","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["generate","all"]'), env.STAGE)
         run: python longmate/run.py generate --batch "$BATCH" --limit "$LIMIT"
       - name: 2 · Extract without searching
-        if: contains(fromJSON('["extract","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["extract","all"]'), env.STAGE)
         run: |
           args=()
           if [ "$STAGE" = extract ]; then
@@ -100,7 +117,7 @@ jobs:
           fi
           python longmate/run.py extract "${args[@]}"
       - name: 3 · Check pending candidates
-        if: contains(fromJSON('["verify","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["verify","all"]'), env.STAGE)
         run: |
           args=()
           if [ "$RETRY" = true ]; then args+=(--retry); fi
@@ -110,21 +127,39 @@ jobs:
         if: env.STAGE == 'compact'
         run: python -S longmate/run.py compact
       - name: 4 · Score with no solver
-        if: contains(fromJSON('["score","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["score","all"]'), env.STAGE)
         run: |
-          if [ "$STAGE" = trial ]; then mv check "$RUNNER_TEMP/"; mv material "$RUNNER_TEMP/"; fi
           args=()
-          if [ "$STAGE" = score ] || [ "$STAGE" = trial ]; then args+=(--rescore); fi
+          if [ "$STAGE" = score ]; then args+=(--rescore); fi
           python -S longmate/run.py score "${args[@]}"
       - name: Check old rows and independent settings
-        if: env.STAGE == 'trial'
+        if: env.STAGE == 'test'
         run: python -S longmate/test_pipeline.py evidence
       - name: 5 · Build game data only and audit legal playback
-        if: contains(fromJSON('["publish","all","trial"]'), env.STAGE)
+        if: contains(fromJSON('["publish","all"]'), env.STAGE)
         run: |
           python -S longmate/run.py publish
           node tests/audit-long.cjs
+      - name: Save a resumable snapshot on an interrupted manual stage
+        if: always() && (failure() || cancelled()) && github.event_name == 'workflow_dispatch'
+        run: |
+          test -f .longmate/v2/index.json || exit 0
+          PYTHONPATH=longmate python -S - <<'PY'
+          from store import Store
+          db = Store()
+          for name in db.meta['shards']:
+              if len(db.table(name)) != db.meta['counts'][name]:
+                  raise ValueError(name)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- .longmate/v2
+          if ! git diff --cached --quiet; then
+            git commit -m "Resume point for $STAGE · $GITHUB_RUN_ID"
+            git push origin "HEAD:$GITHUB_REF"
+          fi
       - name: Commit compressed state and completed publication
+        if: success() && env.STAGE != 'independence' && env.STAGE != 'test'
         id: save
         run: |
           git config user.name 'github-actions[bot]'

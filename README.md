@@ -4,7 +4,7 @@
 
 ## 15〜61手の新規問題
 
-従来の `data/interest-v4` と `data/generated-python-qualified` を保持し、別の `data/longmate` に新作10,000問を追加する。旧問題は目標数に含めない。手数・セットを選んで、セット内を面白さ、戦闘力、ランダムで並べ替えられる。
+従来の `data/interest-v4` と `data/generated-python-qualified` を保持し、長手数の公開用データは `data/longmate` に置く。初回の10,000問は検証情報と採点項目を再利用して移行した。手数・セットを選んで、セット内を面白さ、戦闘力、ランダムで並べ替えられる。
 
 ### 作り方
 
@@ -30,25 +30,67 @@
 
 全問を合格後に採点する。初手の王手が3択以上で8点、捨て駒7点、単純交換が少なければ最大10点、合駒4点、不成9点、同じ駒で他にも王手できる場所がある限定打・限定移動は各3点、玉の移動1歩1点。意外性の目安は大駒を取らせる手や、王手が4通り以上ある局面で取らずに成らない手に3点。紛れは主手順上の別の王手の合計で最大30点。戦闘力には検証ノード数を使うため、キャッシュの影響を受ける。
 
-### 実行と再開
+## 工程を単独で動かす
 
-GitHub Actions はmainへの生成コード反映、6時間ごとの定期実行、手動実行に対応する。最初の約300問、以後約2,000問または90秒ごと、終了時に、問題・集計・再開位置・未確定候補をまとめてmainへ保存する。中断時は最後の保存から再開する。目標到達後は生成をスキップする。成果物のアップロード処理は使わず、Pages上の問題数を確認する。
+[GitHub Actions](https://github.com/yuta-ara/tsume-shogi/actions/workflows/generate-original.yml) の Run workflow で main と stage を選ぶ。通常は追加生成に `all`、配点変更に `score` → `publish`、公開件数だけの変更に `publish` を使う。採点までで止めれば公開内容は変わらない。生成枠の指定は採用数とは異なる。同じ batch 名での再実行は続きからになり、新しい名前なら次の素材を追加する。空欄は実行IDを使う。
 
-`data/longmate/report.json` の `outcomes` は試行ごとの判定件数、`engine_us` は判定別の累積マイクロ秒。複数プロセスの合算なので経過時間とは異なる。`unknown_proof` と `unknown_removal` は保留。`pending` は再試行待ちの実数。開始時点からの採用増加は `new`、累計は `total` で確認できる。
+|工程とコマンド|読むデータ|書くデータ・責務|
+|---|---|---|
+|初回のみ `python longmate/run.py migrate`|旧公開JSON、旧キュー|検証情報と既存特徴量を移行。現在のリポジトリは移行済み|
+|1 `python longmate/run.py generate --batch trial-01 --limit 12`|固定版の種、生成カーソル|生成条件、出典、初形、DFPNの手順と分岐を `material` に保存|
+|2 `python longmate/run.py extract`|素材の記録済みの手順|途中図と分岐図を `candidate` に保存。探索は行わない|
+|3 `python longmate/run.py verify`|未検証候補と既存問題ID|数理判定を `verdict`、合格した問題だけを `verified` に保存|
+|4 `python longmate/run.py score --rescore`|合格問題、特徴量、採点設定|項目ごとの点数と合計、版を `scores` に保存。探索不要|
+|5 `python longmate/run.py publish`|合格問題、採点結果、公開設定|手数ごとに合計点降順、同点はID順にし、100問以下に分割して公開用JSONを作成。Pagesへの反映はActionsから実行|
 
-ローカルで試す場合はリポジトリ直下から実行する。保存先は同じため、試験用には別の作業コピーを使う。
+### 設定変更
+
+- [score.json](longmate/config/score.json) は従来の10項目の配点、初手の閾値、交換と紛れの上限を定義する。版は `version` と設定内容のSHA-256の先頭16桁。算式を変えたら `version` も上げる。設定の変更は次の採点で自動検出する。`--rescore` は全件、通常の `score` は差分のみ。特徴量そのものを変更したときは `--refresh-metrics` で保存済み手順を再生できる。
+- [publish.json](longmate/config/publish.json) の `default_limit` は手数ごとの上限で、`null` は全件。`limits` に `{"15": 500, "61": 100}` と書けば、その2手数だけ上限を個別指定できる。0でその手数を非公開にできる。全問を非公開にする操作、採点途中で版が混在した状態の公開は拒否する。公開対象から外しても検証・採点記録は残る。
+- 設定を変えたらGitHub上で変更を保存し、対応する工程を実行する。ローカルで公開前に試すには `publish --output /tmp/preview` を使う。
+
+### 再実行とデータ保持
+
+生成の `--limit` は提案を試みる回数。同一batchの条件は変更できない。`extract --reextract` は保存中の素材を再読込し、`extract --from-verified` は過去の全合格問題の主手順を途中から切り出す。通常は15〜61手を扱う。`--minimum 11` で11手まで広げられる。`verify --max-checks 100` なら100件まで検証できる。
+
+通常は検証後、処理済み素材と候補の盤面を片付ける。不合格にはIDと理由、判定不能には再試行に必要な出典と指し手の接頭部分を残す。判定不能は `verify --retry` で初形を復元し、探索枠を広げて再検証する。旧キューは原本のまま残す。再抽出のために素材を維持する場合だけ `--keep-work` を付ける。あとから `compact` で整理できる。未抽出の素材と未検証の候補は保持する。
+
+### 探索情報の範囲
+
+Shidareの `solve_line` が返すのは1本の手順。生成時にその途中の別王手と玉方の別応手についても探索し、詰み手順を取得できた分を親手順番号・分岐位置・置換手順で保存する。既定は素材当たり追加8本、分岐の深さ2までで、`--branches` と `--depth` で指定できる。ノード数・時間・重複展開の制限もあり、全分岐の網羅は保証しない。抽出は保存された枝を再帰的にたどる。余詰のある初形も素材になる。移行した問題には公開されていた主手順しかない。これらの制限は工程3の唯一性検査には適用しない。
+
+### 保存形式と追跡
+
+[.longmate/v2/index.json](.longmate/v2/index.json) に現在の分割ファイル、件数、生成位置、リクエスト、採点設定を保存する。各テーブルはIDの先頭1桁で16分割した gzip JSON Lines 形式で、各行は `[ID,値]`。IDは `identity.py` で正規化した初形のSHA-256。内容のハッシュを検査し、変更のあったファイルを書いてから索引を原子的に差し替える。読み込みは `Store().table('verified')[id]` などを使う。
+
+- `material` は `sfen,target,source,batch,cap,ms,status,nodes,lines` などを保持する。`generated` は生成結果、`donors` は種のIDのみの索引。
+- `candidate` は `sfen,plies,source,origin,path`、`links` は問題IDから抽出元ID・手順番号・経過手数への対応。`extracted` は処理済み条件。
+- `verified` は `id,sfen,plies,pv,verification,solver_nodes,engine,source` と新規問題の由来。`verdict` は新たな試行ごとの最終判定、理由、試行回数、ノード数、所要マイクロ秒。旧合格問題の検証状態は `verified` にある。`retry` は保留分の復元情報。
+- `metrics` は採点前の数値、`scores` は `version,points,total`。ゲームは `data/longmate/manifest.json` が指すファイルのみを読み込む。旧ファイルを数え直しても公開件数とは一致しない。
+- `run.py` は実行順とロック、`store.py` は分割保存、`native.py` は並列実行の担当。各工程の入口はコマンドと同名のPythonファイル。生成は `seeds.py` と `material.cpp`、検証は `check.cpp`、特徴量の計測は `features.cjs` を使用する。
+
+### ローカルでの実行例
+
+Linux、Python 3.12、Node.js、C++20を想定。生成と検証を含む初回のみ、リポジトリ直下で次を実行する。採点・公開データ作成だけならShidareのビルドや種の取得は不要。
 
 ```sh
-git clone https://github.com/hnakada123/ShogiBoardQ.git ../ShogiBoardQ
-git -C ../ShogiBoardQ checkout 9403424c70576de5825015c793e708552f4147cc
-git clone https://github.com/hnakada123/Shidare.git ../Shidare
-git -C ../Shidare checkout a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+git clone https://github.com/hnakada123/ShogiBoardQ.git upstream
+git -C upstream checkout 9403424c70576de5825015c793e708552f4147cc
+git clone https://github.com/hnakada123/Shidare.git shidare
+git -C shidare checkout a13dc2e06fd6edff4ff553d153626b53fe6ca64c
 python -m pip install python-shogi==1.2.2
-bash longmate/build.sh ../Shidare
+bash longmate/build.sh shidare
 python longmate/test_proof.py
-python library_long.py --upstream ../ShogiBoardQ --limit 100
+python longmate/test_pipeline.py upstream
+python longmate/run.py all --batch trial-01 --limit 12
 node tests/audit-long.cjs
-python -m http.server 8000
 ```
 
-旧試作版の再生成には `build_game.py` とcshogiを使用する。新規の長手数生成には不要。
+公開はGitHub Actionsからmainに保存する。[公開確認処理](longmate/delivery.py) はPagesの配信内容を照合し、GitHubが自動で作った該当リビジョンの一時アップロードだけを削除する。工程間の受け渡しにはGitを使う。
+
+### 再開とテスト
+
+- 生成は32枠、抽出は256素材、検証は64候補、採点は512問ずつ保存する。途中で止めたら同じ工程を再実行する。生成の再開には同じ batch と limit を指定する。採点の途中から再開するときは `--rescore` を外す。公開用分割ファイルは内容が同じなら書き換えず、最後にマニフェストを切り替える。
+- Actionsは通常終了時に変更をGitへ保存する。手動実行で中断・失敗した場合も、後処理が動けば最後の正常な索引を確認し、作業状態だけを保存する。ランナーの強制終了などで後処理が実行できなかった場合は直近のGit保存分から再開する。
+- Actionsの `test` は別領域で結合テストを実行する。`independence` はエンジン・種・Python追加ライブラリを用意せず、全件再採点して公開用データを再構築し、本番ファイルとバイト単位で比較する。設定変更を反映し終わった状態で使う。
+- 初回の移行試験では旧10,000問の全項目を照合した。12枠で素材を追加し、抽出した101候補のうち合格35問を採点・公開対象にした。不合格39件と判定不能27件は公開データに含めていない。[実行ログ](https://github.com/yuta-ara/tsume-shogi/actions/runs/49779665768)
