@@ -1,0 +1,141 @@
+name: Curate best puzzles and scan central ranks (10 parallel)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/curate-middle.yml']
+  workflow_dispatch:
+    inputs:
+      light_shards:
+        description: Metadata shards (999 means all)
+        default: '999'
+        type: string
+      tree_shards:
+        description: Graph shards per length
+        default: '999'
+        type: string
+      seconds:
+        description: Soft execution budget per bucket
+        default: '4200'
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: publish-curated-puzzles
+  cancel-in-progress: false
+env:
+  TSUME_KING_REGION: middle-ranks
+  TSUME_NO_EX_COPY: '1'
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyarrow huggingface_hub pyyaml python-shogi==1.1.1
+      - name: Deduplicate and cap published questions before scanning
+        run: |
+          python publish_curated.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A data
+          if ! git diff --cached --quiet; then
+            git commit -m 'Keep best 10000 unique puzzles per length'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+  curate:
+    needs: prune
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        ply: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install pyarrow huggingface_hub pyyaml python-shogi==1.1.1
+      - name: Score one disjoint candidate bucket
+        env:
+          HF_HUB_DISABLE_XET: '1'
+          LIGHT: ${{ inputs.light_shards || '999' }}
+          TREE: ${{ inputs.tree_shards || '999' }}
+          SECONDS_LIMIT: ${{ inputs.seconds || '4200' }}
+          PLY: ${{ matrix.ply }}
+        run: |
+          node --check score_interest.cjs
+          python curate_interest.py --partition "$PLY" --partitions 10 --total-goal 0 --normal-cap 0 --light-shards "$LIGHT" --tree-shards "$TREE" --seconds "$SECONDS_LIMIT" --output parallel-work
+      - name: Stage verified partition in an isolated Git branch
+        if: always() && !cancelled()
+        env:
+          PLY: ${{ matrix.ply }}
+        run: |
+          if [ ! -f parallel-work/checkpoint.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Stage only the verified data; do not carry workflow files into new refs.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/interest-stage-$PLY.index"
+          git read-tree --empty
+          git add -f parallel-work
+          TREE_SHA=$(git write-tree)
+          STAGE_SHA=$(git commit-tree "$TREE_SHA" -m "Stage verified ply $PLY for run $GITHUB_RUN_ID")
+          unset GIT_INDEX_FILE
+          git push origin "$STAGE_SHA:refs/heads/interest-middle-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+  merge:
+    needs: [prune, curate]
+    if: always() && !cancelled() && needs.prune.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyarrow huggingface_hub pyyaml python-shogi==1.1.1
+      - name: Collect completed length partitions
+        run: |
+          mkdir -p /tmp/interest-parts
+          for PLY in 0 1 2 3 4 5 6 7 8 9; do
+            REF="refs/heads/interest-middle-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+            if git fetch --no-tags origin "$REF"; then
+              DIR="/tmp/interest-parts/part$(printf '%02d' "$PLY")"
+              mkdir -p "$DIR"
+              git archive FETCH_HEAD parallel-work | tar -x -C "$DIR" --strip-components=1
+            else
+              echo "::warning::No stage for partition $PLY; preserving the current catalog and reporting incomplete coverage"
+            fi
+          done
+          python publish_curated.py --stages /tmp/interest-parts
+      - name: Single writer to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A data
+          if ! git diff --cached --quiet; then
+            git commit -m 'Merge central-rank candidates and retain global interest top 10000 per length'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+      - name: Remove temporary staging branches after successful main integration
+        run: |
+          for PLY in 0 1 2 3 4 5 6 7 8 9; do
+            REF="refs/heads/interest-middle-stage/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/ply$PLY"
+            if git ls-remote --exit-code --heads origin "$REF" >/dev/null 2>&1; then
+              git push origin ":$REF"
+            fi
+          done
