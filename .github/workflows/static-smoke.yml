@@ -160,13 +160,27 @@ jobs:
             assert.equal(final.status,'proved');
             await page.evaluate(m=>play(m),final.move);
             assert.match(await page.locator('#status').textContent(),/詰み/);
+            // A deliberately under-declared fixture: actual legal 3-ply mate against a 1-ply target.
+            // This tests the game judgement only; it never modifies the published problem data.
+            const originalFixture=await page.evaluate(()=>({...problem}));
+            await page.evaluate(m=>{problem={...problem,id:'smoke-overtime',plies:1,pv:[m]};gameMode='streak';round={queue:[problem],cursor:0,wins:0,score:0,perfect:0,delta:0,finished:false};visit=null;reset()},first.move);
+            await page.evaluate(m=>play(m),first.move);
+            await page.waitForFunction(()=>!busy,{},{timeout:15000});
+            assert.equal(await page.evaluate(()=>played),2);
+            const overtimeFinal=await page.evaluate(()=>TsumeEngine.search(TsumeEngine.parse(shown),1));
+            assert.equal(overtimeFinal.status,'proved');
+            await page.evaluate(m=>{unresolved=true;play(m)},overtimeFinal.move);
+            assert.match(await page.locator('#status').textContent(),/詰み成功.*3手.*33点.*未証明/);
+            assert(await page.evaluate(()=>round.wins===1&&round.score===33&&round.perfect===0&&!round.finished));
+            assert(await page.evaluate(()=>progress.records['smoke-overtime'].solved&&progress.records['smoke-overtime'].bestScore===33));
+            await page.evaluate(p=>{gameMode='free';round=null;problem=p;visit=null;reset()},originalFixture);
             // A timed-out search must roll back and leave the controls usable.
             await page.evaluate(()=>{reset();think=(s,d,done)=>setTimeout(()=>done({status:'unknown',move:null}),20)});
             const beforeTimeout=await page.evaluate(()=>shown);
             await page.evaluate(m=>play(m),first.move);
             await page.waitForFunction(()=>!busy);
             assert.equal(await page.evaluate(()=>shown),beforeTimeout);
-            assert.match(await page.locator('#status').textContent(),/探索上限/);
+            assert.match(await page.locator('#status').textContent(),/探索上限.*判定保留/);
             assert.equal(await page.locator('#retry').isEnabled(),true);
             const beforeNav=await page.evaluate(()=>index);await swipe('up');
             assert.equal(await page.evaluate(()=>index),(beforeNav+1)%await page.evaluate(()=>pool.length));
