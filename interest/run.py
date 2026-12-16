@@ -87,7 +87,7 @@ def export(rows,refs,cfg,version,source_map,summary_data,accepted):
                                    positions=detail['positions'],branches=branches.get(k),
                                    strata=[list(key) for key,val in sample.items() if val==k]))
     assert games and games.keys()==selected.keys()
-    manifest=dict(version=1,score_version=version,threshold=cfg['threshold'],total=len(games),groups=[])
+    manifest=dict(version=1,score_version=version,threshold=cfg['threshold'],score_exempt_minimum_plies=summary_data['selection']['score_exempt_minimum_plies'],total=len(games),groups=[])
     for n in sorted({r['plies'] for r in selected.values()}):
         group=[games[k] for k,v in selected.items() if v['plies']==n]
         batches=[]

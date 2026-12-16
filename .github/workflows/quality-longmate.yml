@@ -1,8 +1,8 @@
-name: Astra original · continuous 7+ / 75+ until 10000
+name: Astra original · 35+ proof-only eligibility / 7+ target 10000
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/quality-longmate.yml']
+    paths: ['.github/workflows/quality-longmate.yml', 'interest/selection.py', 'interest/audit.cjs', 'interest/run.py']
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 105
     outputs:
-      release: ${{ steps.loop.outputs.release }}
-      sha: ${{ steps.loop.outputs.sha }}
+      release: ${{ steps.loop.outputs.release || steps.baseline.outputs.release }}
+      sha: ${{ steps.loop.outputs.sha || steps.baseline.outputs.sha }}
       continue: ${{ steps.loop.outputs.continue }}
     steps:
       - uses: actions/checkout@v4
@@ -38,10 +38,22 @@ jobs:
           python interest/selection.py
           python interest/tests.py
           complete=false
+          release=false
           if python interest/run.py select; then
+            node interest/audit.cjs
             complete=$(jq -r '.selection.complete' .interest/evaluation.json)
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -A -- .interest data/selected
+            if ! git diff --cached --quiet; then
+              if ! git diff --cached --quiet -- data/selected; then release=true; fi
+              git commit -m "Apply 35+ proof-only eligibility · $GITHUB_RUN_ID"
+              git push origin HEAD:main
+            fi
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.baseline.outputs.complete != 'true'
         with:
@@ -85,7 +97,7 @@ jobs:
           }
           batch=0
           trap 'save_evidence' EXIT
-          release=false
+          release=${{ steps.baseline.outputs.release || 'false' }}
           for batch in $(seq 1 8); do
             before=$(jq -r '.selection.qualified_long' .interest/evaluation.json)
             request="astra-$GITHUB_RUN_ID-$batch"
@@ -98,13 +110,13 @@ jobs:
             python interest/extract.py deep
             python interest/run.py all
             node interest/audit.cjs
-            jq -e '.settings.threshold == 75 and .selection.threshold == 75' .interest/evaluation.json >/dev/null
+            jq -e '.settings.threshold == 75 and .selection.threshold == 75 and .selection.score_exempt_minimum_plies == 35' .interest/evaluation.json >/dev/null
             after=$(jq -r '.selection.qualified_long' .interest/evaluation.json)
             echo "Batch $batch: $before → $after (net $((after-before)))" | tee -a "$GITHUB_STEP_SUMMARY"
             git add -A -- .interest data/selected
             if ! git diff --cached --quiet; then
               if ! git diff --cached --quiet -- data/selected; then release=true; fi
-              git commit -m "Quality selection 75+ · $GITHUB_RUN_ID batch $batch"
+              git commit -m "Quality selection 35+ exempt · $GITHUB_RUN_ID batch $batch"
               git push origin HEAD:main
             fi
             if jq -e '.selection.complete' .interest/evaluation.json >/dev/null; then break; fi
