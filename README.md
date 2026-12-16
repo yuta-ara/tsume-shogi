@@ -100,3 +100,8 @@ node tests/audit-long.cjs
 - Actionsは通常終了時に変更をGitへ保存する。手動実行で中断・失敗した場合も、後処理が動けば最後の正常な索引を確認し、作業状態だけを保存する。ランナーの強制終了などで後処理が実行できなかった場合は直近のGit保存分から再開する。
 - Actionsの `test` は別領域で結合テストを実行する。`independence` はエンジン・種・Python追加ライブラリを用意せず、全件再採点して公開用データを再構築し、本番ファイルとバイト単位で比較する。設定変更を反映し終わった状態で使う。
 - 初回の移行試験では旧10,000問の全項目を照合した。12枠で素材を追加し、抽出した101候補のうち合格35問を採点・公開対象にした。不合格39件と判定不能27件は公開データに含めていない。[実行ログ](https://github.com/yuta-ara/tsume-shogi/actions/runs/49779665768)
+
+
+## Astra parallel generation
+
+`astra-parallel.yml` is the consolidated producer: eight independent runners × four native workers, disjoint cursor reservations from a pinned main snapshot. Workers never write main or upload Actions artifacts; compressed deltas live in run-scoped temporary Git branches, removed only after successful publication. A single integrator deduplicates by canonical ID, merges proof evidence, scores and audits with unchanged eligibility rules, then pushes one publication. The next wave is dispatched until 10,000 eligible 7+ puzzles. Failed worker waves retain their temporary refs for inspection; rerun the failed jobs rather than starting a competing legacy producer. Legacy generators must remain paused.

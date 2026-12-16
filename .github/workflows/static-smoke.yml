@@ -93,7 +93,7 @@ jobs:
             await page.waitForFunction(()=>!loading&&!!problem);
             await page.selectOption('#mate-select','3');
             await page.waitForFunction(()=>document.querySelector('#meta').textContent.startsWith('3手詰'));
-            const boardStyle=()=>page.evaluate(()=>{const b=document.querySelector('#board'),p=b.querySelector('.piece'),h=document.querySelector('.hand'),r=b.getBoundingClientRect(),hr=h.getBoundingClientRect(),s=getComputedStyle(p),bs=getComputedStyle(b);return {x:r.x,y:r.y,w:r.width,h:r.height,handY:hr.y,handHeight:hr.height,font:s.fontSize,piece:s.backgroundImage,clip:s.clipPath,color:s.color,board:bs.backgroundImage,border:bs.borderTopColor}});
+            const boardStyle=()=>page.evaluate(()=>{const b=document.querySelector('#board'),p=b.querySelector('.piece:not(.promoted)')||b.querySelector('.piece'),h=document.querySelector('.hand'),r=b.getBoundingClientRect(),hr=h.getBoundingClientRect(),s=getComputedStyle(p),bs=getComputedStyle(b);return {x:r.x,y:r.y,w:r.width,h:r.height,handY:hr.y,handHeight:hr.height,font:s.fontSize,piece:s.backgroundImage,clip:s.clipPath,board:bs.backgroundImage,border:bs.borderTopColor}});
             const swipe=async(direction)=>{const r=await page.locator('#board').boundingBox();const x=r.x+r.width*.5,y1=r.y+r.height*(direction==='up'?.8:.2),y2=r.y+r.height*(direction==='up'?.2:.8);await page.mouse.move(x,y1);await page.mouse.down();await page.mouse.move(x,y2,{steps:8});await page.mouse.up()};
             const beforeStyle=await boardStyle();
             await swipe('down');

@@ -59,7 +59,13 @@ def verify(db, a):
     todo = [(k, r) for k, r in sorted(db.table('candidate').items(), key=lambda item: item[0] in verdicts)
             if k not in proofs and (k not in verdicts or
                                     (a.retry and verdicts[k]['status'] == 'unknown'))]
+    # A matrix worker owns only candidates extracted from its reserved proposal batch.
+    if a.batch:
+        roots = {k for k, r in db.table('material').items() if r.get('batch') == a.batch}
+        todo = [(k, r) for k, r in todo if r.get('origin', [None])[0] in roots]
     if a.retry:
+        if a.batch:
+            raise ValueError('batch-scoped verification cannot retry historical candidates')
         todo = list(dict(todo + [(k, r) for k, r in retry_inputs(db, a)
                                  if verdicts[k]['status'] == 'unknown']).items())
     if a.max_checks:
