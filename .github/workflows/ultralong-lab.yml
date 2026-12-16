@@ -1,0 +1,40 @@
+name: Ultra-long reference mining · private-data pilot
+on:
+  push:
+    branches: [ultralong-mining-lab]
+    paths: ['.github/workflows/ultralong-lab.yml', 'longmate/ultralong_lab.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: hnakada123/Shidare
+          ref: a13dc2e06fd6edff4ff553d153626b53fe6ca64c
+          path: shidare
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tokoroten/edo_era_tsume_shogi
+          ref: 24aca494e0d19273080b9e03b001081a6de92222
+          sparse-checkout: collections/edo
+          path: historical
+          persist-credentials: false
+      - name: Build the existing Astra engines
+        run: |
+          python -m pip install python-shogi==1.2.2
+          python -m py_compile longmate/ultralong_lab.py
+          bash longmate/build.sh shidare all
+          bash interest/build.sh shidare
+      - name: Mine reference positions without publishing source diagrams
+        run: |
+          python longmate/ultralong_lab.py --historical historical --report "$RUNNER_TEMP/mining-report.json"
+          cat "$RUNNER_TEMP/mining-report.json" >> "$GITHUB_STEP_SUMMARY"
