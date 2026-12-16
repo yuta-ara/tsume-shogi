@@ -136,6 +136,7 @@ def generate(a):
 
 def check(a):
     previous=read_catalog(a.out)
+    if any(r["plies"]<11 for r in previous): raise ValueError("short puzzle in long catalog")
     seen={r["id"] for r in previous}
     accepted=[]; rejected=Counter()
     for line in a.raw.read_text().splitlines():
@@ -143,6 +144,7 @@ def check(a):
         try:
             cells,hand=reconstruct(row["sfen"])
             length=row["plies"]
+            if length<11 or length%2==0 or length>99: raise ValueError("long puzzles only")
             if identity(cells,hand)!=row["id"] or row["id"] in seen:
                 raise ValueError("duplicate or identity mismatch")
             proof=verify(cells,hand,length,a.budget)
@@ -174,16 +176,16 @@ def check(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("stage",choices=["generate","check"])
-    p.add_argument("--plies",nargs="+",type=int,default=[1,3,5,7,9,11,13])
+    p.add_argument("--plies",nargs="+",type=int,default=[11,13,15,17,19,21])
     p.add_argument("--count",type=int,default=3)
-    p.add_argument("--seconds",type=int,default=12)
+    p.add_argument("--seconds",type=int,default=60)
     p.add_argument("--trials",type=int,default=100000)
-    p.add_argument("--budget",type=int,default=15000)
+    p.add_argument("--budget",type=int,default=60000)
     p.add_argument("--seed",type=int,default=20261216)
     p.add_argument("--raw",type=Path,default=Path("generated-candidates.jsonl"))
     p.add_argument("--stats",type=Path,default=Path("generated-stats.json"))
-    p.add_argument("--out",type=Path,default=Path("data/generated-python"))
+    p.add_argument("--out",type=Path,default=Path("data/generated-python-long"))
     a=p.parse_args()
-    if any(n not in range(1,14,2) for n in a.plies) or min(a.count,a.seconds,a.trials,a.budget)<1:
-        p.error("positive limits and odd plies 1..13 required")
+    if any(n<11 or n%2==0 or n>99 for n in a.plies) or min(a.count,a.seconds,a.trials,a.budget)<1:
+        p.error("positive limits and odd plies 11..99 required")
     (generate if a.stage=="generate" else check)(a)
